@@ -1,0 +1,9 @@
+{
+  "name": "commute-window-predictor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/predictor.test.js tests/devReload.test.js tests/configuration.test.js"
+  }
+}

@@ -1,0 +1,217 @@
+/**
+ * Background MV3 service worker:
+ * - Schedules a daily check per enabled Travel Window
+ * - Runs the commute analysis (Routes API + manual busy times) for a window
+ * - Updates the toolbar badge and sends the morning notification
+ */
+
+import { checkTimeFor, formatDuration, formatTimeDisplay, getNextDailyAlarmMs } from './lib/time.js';
+import { DEV_QUERY_FLAG, DEV_RELOAD_MESSAGE, DEV_REOPEN_KEY } from './lib/devReload.js';
+import {
+  evaluateCommuteWindow,
+  findTravelWindow,
+  getActiveWindow,
+  isWindowConfigured,
+  windowLabel,
+} from './lib/predictor.js';
+import { LEGACY_STORAGE_KEYS, getState, saveWindowAnalysis, getSettings } from './lib/storage.js';
+
+const WINDOW_ALARM_PREFIX = 'commute-window:';
+const NOTIFICATION_ID = 'commute-daily-recommendation';
+
+/**
+ * Replaces every window alarm with one alarm per enabled Travel Window.
+ */
+export async function syncAllWindowAlarms() {
+  const settings = await getSettings();
+  for (const alarm of await chrome.alarms.getAll()) {
+    if (alarm.name.startsWith(WINDOW_ALARM_PREFIX)) {
+      await chrome.alarms.clear(alarm.name);
+    }
+  }
+
+  const scheduled = [];
+  const now = new Date();
+  for (const win of settings.travelWindows) {
+    if (!win.enabled) continue;
+    const when = getNextDailyAlarmMs({
+      checkTime: checkTimeFor(win.windowStart),
+      activeDays: win.days,
+      now,
+    });
+    await chrome.alarms.create(`${WINDOW_ALARM_PREFIX}${win.id}`, { when });
+    scheduled.push({ windowId: win.id, scheduledTime: when });
+  }
+  return scheduled;
+}
+
+async function updateBadge(analysis) {
+  if (!analysis.bestSlot) {
+    await chrome.action.setBadgeText({ text: '!' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#DC2626' });
+    return;
+  }
+
+  const [hStr, mStr] = analysis.bestSlot.slotKey.split(':');
+  await chrome.action.setBadgeText({ text: `${Number(hStr) % 12 || 12}:${mStr}` });
+  await chrome.action.setBadgeBackgroundColor({
+    color: analysis.allSlotsConflicting ? '#D97706' : '#0F766E',
+  });
+}
+
+async function sendRecommendationNotification(analysis) {
+  const best = analysis.bestSlot;
+  if (!best) return;
+
+  const duration = formatDuration(best.durationSeconds);
+  const title = analysis.allSlotsConflicting
+    ? `${analysis.windowName}: closest leave ${best.label} (${duration})`
+    : `${analysis.windowName}: leave at ${best.label} (${duration})`;
+
+  const conflictLine = analysis.allSlotsConflicting
+    ? `All slots overlap meetings (least overlap: ${best.totalOverlapMinutes}m).`
+    : `Arrive ~${formatTimeDisplay(best.arriveTimeMs)} • No meeting conflicts`;
+
+  const delayMin = Math.round((best.trafficDelaySeconds || 0) / 60);
+  const trafficLine = delayMin > 0 ? `+${delayMin}m traffic vs baseline` : 'Normal traffic conditions';
+
+  await chrome.notifications.create(NOTIFICATION_ID, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title,
+    message: `${conflictLine}\n${trafficLine} via ${best.routeDescription}`,
+    priority: 2,
+  });
+}
+
+/**
+ * Analyzes one Travel Window: the given window ID, or the active window when none is given.
+ */
+export async function runCommuteAnalysis({ windowId = null, targetDateMode = 'auto', notify = false } = {}) {
+  const { settings } = await getState();
+  if (windowId && !findTravelWindow(settings, windowId)) {
+    throw new Error('That travel window no longer exists.');
+  }
+  const travelWindow = windowId ? findTravelWindow(settings, windowId) : getActiveWindow(settings);
+  if (!travelWindow) {
+    throw new Error('Add a travel window in the dashboard first.');
+  }
+
+  if (!isWindowConfigured(settings, travelWindow)) {
+    const name = windowLabel(settings, travelWindow);
+    await chrome.action.setBadgeText({ text: 'CFG' });
+    await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    if (notify && settings.notificationsEnabled) {
+      await chrome.notifications.create(NOTIFICATION_ID, {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title: 'Apna Time Aayega setup incomplete',
+        message: 'Open the dashboard to add your Google Maps API key and both addresses.',
+        priority: 1,
+      });
+    }
+    throw new Error(`Add a Google Maps API key and both addresses for "${name}".`);
+  }
+
+  const analysis = await evaluateCommuteWindow({
+    settings,
+    travelWindow,
+    targetDateMode,
+    includeNowCheck: true,
+    now: new Date(),
+  });
+
+  await saveWindowAnalysis(analysis.windowId, analysis);
+  await updateBadge(analysis);
+  if (notify && settings.notificationsEnabled) {
+    await sendRecommendationNotification(analysis);
+  }
+  return analysis;
+}
+
+/**
+ * Dev only: after a dev-triggered extension reload, bring the dashboard tab back.
+ */
+async function reopenDashboardAfterDevReload() {
+  const stored = await chrome.storage.local.get(DEV_REOPEN_KEY);
+  if (!stored[DEV_REOPEN_KEY]) return;
+  await chrome.storage.local.remove(DEV_REOPEN_KEY);
+  await chrome.tabs.create({
+    url: `${chrome.runtime.getURL('src/dashboard.html')}?${DEV_QUERY_FLAG}`,
+  });
+}
+reopenDashboardAfterDevReload().catch(console.error);
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.remove(LEGACY_STORAGE_KEYS).catch(console.error);
+  syncAllWindowAlarms().catch(console.error);
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  syncAllWindowAlarms().catch(console.error);
+});
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm.name.startsWith(WINDOW_ALARM_PREFIX)) return;
+  const windowId = alarm.name.slice(WINDOW_ALARM_PREFIX.length);
+  try {
+    await runCommuteAnalysis({ windowId, targetDateMode: 'today', notify: true });
+  } catch (err) {
+    console.error(`Scheduled commute check failed for ${windowId}:`, err);
+  } finally {
+    await syncAllWindowAlarms();
+  }
+});
+
+chrome.notifications.onClicked.addListener((notificationId) => {
+  if (notificationId === NOTIFICATION_ID) {
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard.html') });
+    chrome.notifications.clear(notificationId);
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    switch (message?.type) {
+      case 'RUN_ANALYSIS': {
+        const analysis = await runCommuteAnalysis({
+          windowId: message.windowId || null,
+          targetDateMode: message.targetDateMode || 'auto',
+          notify: Boolean(message.notify),
+        });
+        sendResponse({ ok: true, analysis });
+        break;
+      }
+      case 'RESCHEDULE_ALARM': {
+        sendResponse({ ok: true, scheduled: await syncAllWindowAlarms() });
+        break;
+      }
+      case 'GET_NEXT_ALARM': {
+        const windowAlarms = (await chrome.alarms.getAll())
+          .filter((a) => a.name.startsWith(WINDOW_ALARM_PREFIX))
+          .sort((a, b) => a.scheduledTime - b.scheduledTime);
+        sendResponse({
+          ok: true,
+          scheduledTime: windowAlarms[0]?.scheduledTime || null,
+          alarms: windowAlarms.map((a) => ({
+            windowId: a.name.slice(WINDOW_ALARM_PREFIX.length),
+            scheduledTime: a.scheduledTime,
+          })),
+        });
+        break;
+      }
+      case DEV_RELOAD_MESSAGE: {
+        // Dev only: flag the dashboard for reopening, then reload the extension.
+        await chrome.storage.local.set({ [DEV_REOPEN_KEY]: true });
+        sendResponse({ ok: true });
+        setTimeout(() => chrome.runtime.reload(), 100);
+        break;
+      }
+      default:
+        sendResponse({ ok: false, error: 'Unknown message type' });
+    }
+  })().catch((err) => {
+    sendResponse({ ok: false, error: err?.message || String(err) });
+  });
+  return true;
+});

@@ -1,0 +1,417 @@
+/**
+ * End-to-end tests: loads the real unpacked extension into Chromium via Playwright.
+ *
+ * Google APIs are not called. Chrome maps routes.googleapis.com to a local HTTPS mock
+ * (--host-resolver-rules), so the service worker's own fetches are answered too.
+ *
+ * Run from the e2e/ folder:  npm install && npx playwright install chromium && npm test
+ * Env overrides:
+ *   E2E_CHROME_PATH  use an installed Chrome instead of Playwright's Chromium
+ *   E2E_HEADLESS=1   run without a window
+ *   E2E_NO_SANDBOX=1 needed when running as root in a container
+ */
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import https from 'node:https';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const EXTENSION_DIR = resolve(here, '..');
+const MOCK_PORT = 8443;
+
+// Settings used by every test. Windows come from the extension's defaults.
+const BASE_SETTINGS = {
+  googleMapsApiKey: 'test-key',
+  manualEvents: [{ id: 'standup', summary: 'Standup', startHHMM: '09:00', endHHMM: '09:30' }],
+  savedAddresses: [
+    { id: 'addr-home', label: 'Home', address: '1 Main St, Pleasanton, CA', placeId: '', latLng: null, source: 'default' },
+    { id: 'addr-work', label: 'Office', address: '2 Market St, San Francisco, CA', placeId: '', latLng: null, source: 'default' },
+  ],
+  activeWindowId: 'win-morning',
+  notificationsEnabled: false,
+};
+
+const mock = { routeRequests: [], placesRequests: [] };
+
+const PLACE_SUGGESTIONS = [
+  { placeId: 'ChIJmock1', main: '1 Main St', secondary: 'Pleasanton, CA, USA' },
+  { placeId: 'ChIJmock2', main: '1 Main Plaza', secondary: 'Pleasanton, CA, USA' },
+];
+
+function startRoutesMock(certDir) {
+  const server = https.createServer(
+    {
+      key: readFileSync(join(certDir, 'key.pem')),
+      cert: readFileSync(join(certDir, 'cert.pem')),
+    },
+    (req, res) => {
+      let raw = '';
+      req.on('data', (chunk) => (raw += chunk));
+      req.on('end', () => {
+        if (req.url === '/v1/places:autocomplete') {
+          const body = JSON.parse(raw || '{}');
+          mock.placesRequests.push(body);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              suggestions: PLACE_SUGGESTIONS.map((s) => ({
+                placePrediction: {
+                  placeId: s.placeId,
+                  text: { text: `${s.main}, ${s.secondary}` },
+                  structuredFormat: { mainText: { text: s.main }, secondaryText: { text: s.secondary } },
+                },
+              })),
+            })
+          );
+          return;
+        }
+        if (req.url !== '/directions/v2:computeRoutes') {
+          res.writeHead(404).end();
+          return;
+        }
+        const body = JSON.parse(raw || '{}');
+        mock.routeRequests.push(body);
+        // Duration grows 20 s per minute after 08:30, so 08:30 is the fastest slot.
+        let duration = 1500;
+        if (body.departureTime) {
+          const d = new Date(body.departureTime);
+          const minutesFrom0830 = d.getHours() * 60 + d.getMinutes() - (8 * 60 + 30);
+          duration = 1200 + Math.max(0, minutesFrom0830) * 20;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            routes: [{ duration: `${duration}s`, staticDuration: '1000s', distanceMeters: 20000, description: 'I-680 S' }],
+          })
+        );
+      });
+    }
+  );
+  return new Promise((ok) => server.listen(MOCK_PORT, '127.0.0.1', () => ok(server)));
+}
+
+function makeCertificate() {
+  const dir = mkdtempSync(join(tmpdir(), 'cwp-cert-'));
+  execFileSync('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
+    '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'),
+    '-days', '1', '-subj', '/CN=routes.googleapis.com',
+    '-addext', 'subjectAltName=DNS:routes.googleapis.com,DNS:places.googleapis.com,DNS:www.googleapis.com',
+  ], { stdio: 'ignore' });
+  return dir;
+}
+
+describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
+  let context;
+  let mockServer;
+  let extId;
+  let extBase;
+
+  before(async () => {
+    mockServer = await startRoutesMock(makeCertificate());
+    const extArgs = [
+      `--disable-extensions-except=${EXTENSION_DIR}`,
+      `--load-extension=${EXTENSION_DIR}`,
+      `--host-resolver-rules=MAP routes.googleapis.com 127.0.0.1:${MOCK_PORT},MAP places.googleapis.com 127.0.0.1:${MOCK_PORT},MAP www.googleapis.com 127.0.0.1:${MOCK_PORT}`,
+      '--ignore-certificate-errors',
+      '--no-proxy-server',
+    ];
+    if (process.env.E2E_NO_SANDBOX === '1') extArgs.push('--no-sandbox');
+
+    context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'cwp-profile-')), {
+      executablePath: process.env.E2E_CHROME_PATH || undefined,
+      headless: process.env.E2E_HEADLESS === '1',
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: extArgs,
+      timeout: 60000,
+    });
+    const sw = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker', { timeout: 30000 }));
+    extId = new URL(sw.url()).host;
+    extBase = `chrome-extension://${extId}`;
+  });
+
+  after(async () => {
+    await context?.close();
+    mockServer?.close();
+  });
+
+  /** Returns the extension service worker, waking it through an extension page if Chrome stopped it. */
+  async function worker() {
+    const alive = context.serviceWorkers().find((w) => w.url().includes(extId));
+    if (alive) return alive;
+    const page = await context.newPage();
+    await page.goto(`${extBase}/src/popup.html`);
+    const [woken] = await Promise.all([
+      context.waitForEvent('serviceworker', { predicate: (w) => w.url().includes(extId), timeout: 30000 }),
+      page.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_NEXT_ALARM' })),
+    ]);
+    await page.close();
+    return woken;
+  }
+
+  async function seed(overrides = {}) {
+    const sw = await worker();
+    const settings = { ...BASE_SETTINGS, ...overrides };
+    await sw.evaluate(async (s) => {
+      await chrome.storage.local.clear();
+      await chrome.storage.local.set({ commuteSettings: s });
+    }, settings);
+  }
+
+  async function storedSettings() {
+    const sw = await worker();
+    return sw.evaluate(async () => (await chrome.storage.local.get('commuteSettings')).commuteSettings);
+  }
+
+  async function storedAnalysis() {
+    const sw = await worker();
+    return sw.evaluate(async () => (await chrome.storage.local.get('latestAnalysis')).latestAnalysis);
+  }
+
+  async function waitFor(check, what, timeoutMs = 30000) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      if (await check()) return;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.fail(`timed out waiting for ${what}`);
+  }
+
+  async function openPage(path) {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    await page.goto(`${extBase}/${path}`);
+    return { page, errors };
+  }
+
+  /** Expands every settings section with the toolbar button, as a user would. */
+  async function expandAll(page) {
+    if ((await page.textContent('#toggleAllBtn')).trim() === 'Expand all') {
+      await page.click('#toggleAllBtn');
+    }
+  }
+
+  async function runAnalysisFromDashboard() {
+    const { page, errors } = await openPage('src/dashboard.html');
+    await page.waitForSelector('#analyzeNowBtn');
+    await page.selectOption('#targetDateMode', 'tomorrow');
+    await page.click('#analyzeNowBtn');
+    await waitFor(async () => Boolean((await storedAnalysis())?.bestSlot), 'a stored best slot')
+      .catch((err) => errors.push(err.message));
+    return { page, errors };
+  }
+
+  test('background schedules one alarm per enabled travel window', async () => {
+    await seed();
+    const sw = await worker();
+    const names = await sw.evaluate(async () => (await chrome.alarms.getAll()).map((a) => a.name));
+    assert.ok(names.includes('commute-window:win-morning'), `alarms: ${names}`);
+    assert.ok(names.includes('commute-window:win-evening'), `alarms: ${names}`);
+  });
+
+  test('dashboard loads with no script errors and fills the form from storage', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await page.waitForSelector('#googleMapsApiKey', { state: 'attached', timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    assert.deepEqual(errors, [], `script errors on dashboard load: ${errors.join(' | ')}`);
+    await page.waitForFunction(() => document.getElementById('googleMapsApiKey').value === 'test-key', null, { timeout: 10000 });
+    await page.close();
+  });
+
+  test('analysis from the dashboard picks the fastest clear slot and stores it', async () => {
+    await seed();
+    mock.routeRequests.length = 0;
+    const { page, errors } = await runAnalysisFromDashboard();
+    const analysis = await storedAnalysis();
+    const toast = await page.textContent('#toastBanner').catch(() => '');
+    assert.ok(analysis?.bestSlot, `expected a stored best slot. toast: "${toast.trim()}" errors: ${errors.join(' | ')}`);
+    assert.equal(analysis.bestSlot.slotKey, '08:30');
+    assert.equal(analysis.bestSlot.hasConflict, false);
+    // 7 departure slots from 08:30 to 10:00, plus the immediate "now" check.
+    assert.ok(mock.routeRequests.length >= 8, `route calls: ${mock.routeRequests.length}`);
+
+    const slot = (key) => analysis.slots.find((s) => s.slotKey === key);
+    assert.equal(slot('08:45').hasConflict, true, 'a 08:45 departure overlaps the 09:00 standup');
+    assert.equal(slot('09:00').hasConflict, true);
+    assert.equal(slot('08:30').hasConflict, false);
+
+    await page.waitForFunction(() => /8:30\s*AM/.test(document.getElementById('toastBanner').textContent));
+    assert.deepEqual(errors, [], `script errors during analysis: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('settings sections start collapsed, in order, and expand or collapse together', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await page.waitForSelector('.collapsible');
+    const titles = await page.locator('.collapsible .card-title').allTextContents();
+    assert.deepEqual(titles, ['Travel Windows', 'Address Book', 'Preferences', 'API & Connections']);
+    assert.equal(await page.locator('.collapsible.is-open').count(), 0);
+    assert.equal(await page.textContent('#toggleAllBtn'), 'Expand all');
+
+    await page.click('#toggleAllBtn');
+    assert.equal(await page.locator('.collapsible.is-open').count(), 4);
+    assert.equal(await page.textContent('#toggleAllBtn'), 'Collapse all');
+
+    await page.click('.collapsible:has(.card-title:text-is("Preferences")) .card-toggle');
+    assert.equal(await page.locator('.collapsible.is-open').count(), 3);
+    assert.equal(await page.textContent('#toggleAllBtn'), 'Expand all');
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('the dashboard has no Overview tab or Google Calendar connection', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await page.waitForSelector('.collapsible');
+    assert.equal(await page.locator('.tab-btn, #tab-overview, #quickConnectCalBtn, #connectCalendarBtn').count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('the new name shows in the dashboard and popup, and the API section explains the demo key', async () => {
+    await seed();
+    const dash = await openPage('src/dashboard.html');
+    await dash.page.waitForSelector('.collapsible');
+    assert.equal((await dash.page.textContent('header h1, .topbar h1, h1')).trim(), 'Apna Time Aayega');
+    await expandAll(dash.page);
+    const help = dash.page.locator('#sec-api');
+    assert.match(await help.textContent(), /How do I get Google Maps API Key\?/);
+    assert.equal(await help.locator('a[href="https://developers.google.com/maps/demo-key"]').count(), 1);
+    assert.equal(await help.locator('a[href="https://developers.google.com/maps/get-started"]').count(), 1);
+    const limits = await help.locator('.help-list li').allTextContents();
+    assert.equal(limits.length, 5);
+    assert.match(limits.join(' '), /personal Google accounts/);
+    assert.match(limits.join(' '), /not for production/);
+    assert.deepEqual(dash.errors, [], `dashboard script errors: ${dash.errors.join(' | ')}`);
+    await dash.page.close();
+
+    const popup = await openPage('src/popup.html');
+    await popup.page.waitForSelector('h1');
+    assert.equal((await popup.page.textContent('h1')).trim(), 'Apna Time Aayega');
+    await popup.page.close();
+  });
+
+  test('popup checks one travel window and shows its result on that row', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#windowList li');
+    await page.click('button[data-window-id="win-morning"]');
+    await page.waitForFunction(
+      () => /Best time to leave/.test(document.querySelector('li .window-result')?.textContent || ''),
+      null,
+      { timeout: 60000 }
+    );
+    const text = await page.textContent('li:has(button[data-window-id="win-morning"]) .window-result');
+    assert.match(text, /Now: \d+ mins ; Best time to leave \d{1,2}:\d{2}\s[AP]M/);
+    assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('popup disables Check My Commute and explains setup when addresses are missing', async () => {
+    await seed({
+      savedAddresses: [
+        { id: 'addr-home', label: 'Home', address: '', placeId: '', latLng: null, source: 'default' },
+        BASE_SETTINGS.savedAddresses[1],
+      ],
+    });
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#windowList li');
+    assert.ok(await page.isDisabled('button[data-window-id="win-morning"]'), 'button should be disabled');
+    const text = await page.textContent('li:has(button[data-window-id="win-morning"]) .window-result');
+    assert.match(text, /Add origin and destination addresses/);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('editing a travel window saves its new origin', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await expandAll(page);
+    const row = page.locator('#windowRows li[data-id="win-morning"]');
+    await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await row.locator('select[data-role="origin"]').selectOption('addr-work');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await waitFor(async () => {
+      const saved = (await storedSettings()).travelWindows.find((w) => w.id === 'win-morning');
+      return saved?.originAddressId === 'addr-work';
+    }, 'the window origin to be saved');
+    assert.deepEqual(errors, [], `script errors: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('a travel window whose end is not after its start is rejected without saving', async () => {
+    await seed();
+    const before = await storedSettings();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await expandAll(page);
+    const row = page.locator('#windowRows li[data-id="win-morning"]');
+    await row.getByRole('button', { name: 'Edit', exact: true }).click();
+    await row.locator('input[data-role="end"]').fill('07:00');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForFunction(() => /Window end must be after window start/.test(document.body.textContent));
+    const after = await storedSettings();
+    assert.deepEqual(after.travelWindows, before.travelWindows, 'travel windows should not change');
+    assert.deepEqual(errors, [], `script errors: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('address autocomplete offers places and a clicked suggestion fills the address', async () => {
+    await seed();
+    const placesBefore = mock.placesRequests.length;
+    const { page, errors } = await openPage('src/dashboard.html');
+    await expandAll(page);
+    await page.click('#addAddressBtn');
+    const row = page.locator('#addressRows li').last();
+    const input = row.locator('input[data-role="address"]');
+    await input.fill('1 Main');
+    const list = row.locator('.autocomplete-list');
+    await list.locator('.autocomplete-item').nth(1).waitFor({ state: 'visible' });
+    // The open list must not extend past its section card, which clips overflow.
+    // The last suggestion must be the top element at its centre, so no clipping ancestor covers it.
+    const lastBox = await list.locator('.autocomplete-item').nth(1).boundingBox();
+    const topText = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.closest('.autocomplete-item')?.textContent ?? null,
+      [lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2]
+    );
+    assert.ok(topText?.includes('1 Main Plaza'), `the last suggestion is hidden under another element (top here: ${topText})`);
+    await row.locator('.autocomplete-item', { hasText: '1 Main St' }).click({ timeout: 5000 });
+    assert.equal(await input.inputValue(), '1 Main St, Pleasanton, CA, USA');
+    await row.locator('input[data-role="label"]').fill('Test Home');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await waitFor(async () => {
+      const saved = (await storedSettings()).savedAddresses;
+      return saved.some((a) => a.label === 'Test Home' && a.placeId === 'ChIJmock1');
+    }, 'the picked place to be saved with its place id');
+    assert.ok(mock.placesRequests.length > placesBefore, 'autocomplete should call the Places API');
+    assert.deepEqual(errors, [], `script errors: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('a new address saved in the address book is stored', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await expandAll(page);
+    await page.click('#addAddressBtn');
+    const row = page.locator('#addressRows li').last();
+    await row.locator('input[data-role="label"]').fill('Gym');
+    await row.locator('input[data-role="address"]').fill('10 Oak Ave, Dublin, CA');
+    await row.getByRole('button', { name: 'Save', exact: true }).click();
+    await waitFor(async () => {
+      const saved = (await storedSettings()).savedAddresses;
+      return saved.some((a) => a.label === 'Gym' && a.address === '10 Oak Ave, Dublin, CA');
+    }, 'the new address to be saved');
+    assert.deepEqual(errors, [], `script errors: ${errors.join(' | ')}`);
+    await page.close();
+  });
+});

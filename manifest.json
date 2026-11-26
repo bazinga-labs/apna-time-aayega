@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Apna Time Aayega",
+  "version": "1.0.0",
+  "description": "Predicts the best daily departure time for each commute using Google Maps Routes API traffic predictions and your manual busy times.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://routes.googleapis.com/*",
+    "https://places.googleapis.com/*",
+    "https://www.googleapis.com/*",
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "src/popup.html",
+    "default_title": "Apna Time Aayega",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "src/dashboard.html",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

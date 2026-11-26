@@ -1,0 +1,12 @@
+{
+  "name": "commute-window-predictor-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test extension.e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  }
+}

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Apna Time Aayega — Settings</title>
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <div class="app-container">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <div class="logo-mark"></div>
+        <div>
+          <h1>Apna Time Aayega</h1>
+          <p id="alarmStatusText" class="topbar-sub"></p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="inline-select">
+          <span>Evaluate:</span>
+          <select id="targetDateMode">
+            <option value="auto">Auto (Today, or Tomorrow if window passed)</option>
+            <option value="today">Today</option>
+            <option value="tomorrow">Tomorrow</option>
+          </select>
+        </label>
+        <button id="analyzeNowBtn" class="btn btn-primary">Analyze Active Window</button>
+      </div>
+    </header>
+
+    <div id="toastBanner" class="toast hidden"></div>
+
+    <div class="section-toolbar">
+      <button type="button" id="toggleAllBtn" class="btn btn-sm btn-secondary" aria-expanded="false">Expand all</button>
+    </div>
+
+    <main>
+      <section class="card collapsible">
+        <button type="button" class="card-toggle" aria-controls="sec-windows" aria-expanded="false">
+          <span class="card-title">Travel Windows</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </button>
+        <div id="sec-windows" class="card-body">
+          <p class="help-text">Each window checks the commute between two addresses on the days you pick. The daily check runs 30 minutes before the window opens.</p>
+          <ul id="windowRows" class="row-list"></ul>
+          <button type="button" id="addWindowBtn" class="btn btn-sm btn-secondary">+ Add travel window</button>
+        </div>
+      </section>
+
+      <section class="card collapsible">
+        <button type="button" class="card-toggle" aria-controls="sec-addresses" aria-expanded="false">
+          <span class="card-title">Address Book</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </button>
+        <div id="sec-addresses" class="card-body">
+          <p class="help-text">Give each place a label and search for its address. Travel windows pick their origin and destination from this list. You can also import a <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">Google Takeout</a> file (<code>Saved Places.json</code> or <code>Labeled places.json</code>).</p>
+          <ul id="addressRows" class="row-list"></ul>
+          <div class="row-actions">
+            <button type="button" id="addAddressBtn" class="btn btn-sm btn-secondary">+ Add address</button>
+            <label class="btn btn-sm btn-secondary file-btn">
+              Import Takeout file
+              <input id="takeoutFileInput" type="file" accept=".json,.geojson,application/json" hidden />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card collapsible">
+        <button type="button" class="card-toggle" aria-controls="sec-preferences" aria-expanded="false">
+          <span class="card-title">Preferences</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </button>
+        <div id="sec-preferences" class="card-body">
+          <div class="form-group">
+            <label for="routingPreference">Traffic model</label>
+            <select id="routingPreference">
+              <option value="TRAFFIC_AWARE_OPTIMAL">TRAFFIC_AWARE_OPTIMAL (highest accuracy, mirrors Google Maps)</option>
+              <option value="TRAFFIC_AWARE">TRAFFIC_AWARE (balanced speed and live traffic)</option>
+            </select>
+          </div>
+          <div class="checkbox-row">
+            <label><input type="checkbox" id="avoidTolls" /> Avoid tolls</label>
+            <label><input type="checkbox" id="avoidHighways" /> Avoid highways</label>
+            <label><input type="checkbox" id="avoidFerries" /> Avoid ferries</label>
+          </div>
+          <div class="form-group">
+            <label for="meetingBufferMinutes">Pre-meeting arrival buffer (minutes)</label>
+            <input id="meetingBufferMinutes" type="number" min="0" max="60" />
+          </div>
+          <div class="checkbox-row">
+            <label><input type="checkbox" id="notificationsEnabled" /> Desktop notification at check time</label>
+          </div>
+          <button type="button" id="savePreferencesBtn" class="btn btn-primary">Save preferences</button>
+
+          <h3 class="sub-heading">Busy times</h3>
+          <p class="help-text">Meetings you add here are checked against each departure time, including the pre-meeting buffer above.</p>
+          <div class="manual-add-row">
+            <input id="manualSummary" type="text" placeholder="Meeting title" />
+            <input id="manualStart" type="time" value="09:00" />
+            <input id="manualEnd" type="time" value="09:30" />
+            <button type="button" id="addManualEventBtn" class="btn btn-secondary">Add</button>
+          </div>
+          <ul id="manualEventsList" class="manual-list"></ul>
+        </div>
+      </section>
+
+      <section class="card collapsible">
+        <button type="button" class="card-toggle" aria-controls="sec-api" aria-expanded="false">
+          <span class="card-title">API &amp; Connections</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </button>
+        <div id="sec-api" class="card-body">
+          <div class="conn-row">
+            <label for="googleMapsApiKey">Google Maps API Key</label>
+            <div class="conn-controls">
+              <input id="googleMapsApiKey" type="password" autocomplete="off" placeholder="Paste your Routes and Places API key" />
+              <button type="button" id="saveApiKeyBtn" class="btn btn-sm btn-secondary">Save</button>
+            </div>
+          </div>
+          <div class="api-help">
+            <p class="help-text">
+              How do I get Google Maps API Key?
+              <a href="https://developers.google.com/maps/demo-key" target="_blank" rel="noopener noreferrer">Get a free Maps Demo Key</a>
+              or <a href="https://developers.google.com/maps/get-started" target="_blank" rel="noopener noreferrer">create a standard key</a>.
+            </p>
+            <p class="help-text"><strong>Demo Key limitations</strong></p>
+            <ul class="help-list">
+              <li>Only personal Google accounts (such as Gmail) are eligible. Google Workspace accounts are not.</li>
+              <li>For testing and prototyping only. It is not for production.</li>
+              <li>No billing. When the daily quota is reached, requests pause until the next day. Limits are not published and can change.</li>
+              <li>Only a limited set of APIs. This app uses Compute Routes and Places API (New), which the demo key supports. Places API (classic) and the wider Routes API are not supported.</li>
+              <li>Eligibility depends on your location.</li>
+            </ul>
+          </div>
+          <p class="help-text">Needs the Routes API and Places API (New). Stored locally in <code>chrome.storage.local</code>.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Powered by Google Maps Platform Routes API &amp; Places API.</span>
+      <a href="https://cloud.google.com/maps-platform/terms?utm_campaign=gmp_git_agentskills_v1" target="_blank" rel="noopener noreferrer">
+        Google Maps Platform Terms of Service
+      </a>
+    </footer>
+  </div>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>
