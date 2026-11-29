@@ -15,7 +15,7 @@ A Manifest V3 Chrome Extension that checks Google Maps **Routes API** traffic pr
 
 1. Open `chrome://extensions` in Google Chrome.
 2. Enable **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select `/Users/amit/work/traveltime`.
+3. Click **Load unpacked** and select `/path/to/repo`.
 4. Click the **Apna Time Aayega** icon in your toolbar (or open Extension Options) to launch the **Dashboard**.
 
 ## Setup Credentials
