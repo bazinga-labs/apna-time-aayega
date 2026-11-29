@@ -43,4 +43,4 @@ If this policy changes, the updated version will be posted at the same URL with 
 
 ## Contact
 
-[CONTACT EMAIL]
+[info@bazinga-labs.com]
