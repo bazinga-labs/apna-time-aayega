@@ -25,7 +25,29 @@ A Manifest V3 Chrome Extension that checks Google Maps **Routes API** traffic pr
 - **Production:** Create an API key in [Google Cloud Console](https://console.cloud.google.com/google/maps-apis/credentials?utm_campaign=gmp_git_agentskills_v1), enable **Routes API** and **Places API (New)**, and apply [API key restrictions](https://docs.cloud.google.com/api-keys/docs/add-restrictions-api-keys?utm_campaign=gmp_git_agentskills_v1).
 - Paste the key into **API & Connections -> Google Maps API Key**, then click **Save**.
 
+## Development Workflow (quick start)
+
+```bash
+npm run setup      # once: installs Playwright and its Chromium
+npm run dev        # opens Chromium with the extension loaded + live reload
+npm run check      # unit tests + headless end-to-end tests
+```
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the watcher and opens Chromium with the extension and the dashboard (`?devReload`). Your API key and settings persist in `.dev-profile/` (git-ignored). |
+| `npm test` | Unit tests (`tests/*.test.js`). |
+| `npm run test:e2e` | Headless Playwright tests against a mocked Google API. `npm run test:e2e:headed` shows the browser. |
+| `./run_tests.sh` | Installs what's missing (Node via Homebrew, Playwright, Chromium), then opens an **incognito** Chromium window with the extension loaded and allowed in incognito. Nothing is saved; the profile is deleted on exit. It loads a temporary copy of the extension with `"incognito": "split"`, because Chromium blocks pages of the default (`spanning`) mode in incognito tabs with `ERR_BLOCKED_BY_CLIENT`; your `manifest.json` is not changed. The copy is a snapshot (no live reload) and incognito storage starts empty. Set `CHECK_BROWSER_PAGE=src/popup.html` to open another page. |
+| `npm run screenshot` | Loads the extension headlessly and saves `screenshots/dashboard.png`, `dashboard-expanded.png` and `popup.png` (git-ignored). |
+| `npm run check` | Unit tests plus e2e tests. Run before committing. |
+
+Branded Google Chrome 137+ ignores `--load-extension`, so `npm run dev` and the e2e tests use Playwright's Chromium. To try changes in your everyday Chrome, use **Load unpacked** as described above.
+
 ## Live Reload While Developing (optional)
+
+`npm run dev` does this for you. The manual steps, if you prefer your own browser:
+
 
 1. In a terminal, from the repo root, run `node dev/watch.mjs` (Node 18+, no dependencies).
 2. In Chrome, open the dashboard once with the dev flag: `chrome-extension://<extension-id>/src/dashboard.html?devReload`. Copy the ID from `chrome://extensions`. Keep that tab open.

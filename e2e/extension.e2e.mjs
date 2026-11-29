@@ -125,6 +125,9 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
 
     context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'cwp-profile-')), {
       executablePath: process.env.E2E_CHROME_PATH || undefined,
+      // The default headless shell cannot load extensions; the "chromium" channel uses
+      // the full build in new headless mode, which can.
+      channel: process.env.E2E_CHROME_PATH ? undefined : 'chromium',
       headless: process.env.E2E_HEADLESS === '1',
       ignoreDefaultArgs: ['--disable-extensions'],
       args: extArgs,
@@ -267,6 +270,18 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     assert.equal(await page.locator('.collapsible.is-open').count(), 3);
     assert.equal(await page.textContent('#toggleAllBtn'), 'Expand all');
     assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('the dashboard header shows the extension icon (icons/icon128.png)', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    const logo = page.locator('.topbar-brand img.logo-mark');
+    await logo.waitFor();
+    assert.match(await logo.getAttribute('src'), /icons\/icon128\.png$/);
+    const loaded = await logo.evaluate((img) => img.complete && img.naturalWidth > 0);
+    assert.equal(loaded, true, 'the logo image failed to load');
+    assert.deepEqual(errors, [], `script errors: ${errors.join(' | ')}`);
     await page.close();
   });
 

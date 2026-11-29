@@ -53,7 +53,8 @@ body {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--primary), var(--accent));
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 h1 {
