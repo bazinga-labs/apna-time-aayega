@@ -1,9 +1,17 @@
 {
   "name": "commute-window-predictor",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/predictor.test.js tests/devReload.test.js tests/configuration.test.js"
+    "setup": "npm --prefix e2e install && npx --prefix e2e playwright install chromium",
+    "dev": "node dev/launch.mjs",
+    "watch": "node dev/watch.mjs",
+    "test": "node --test tests/predictor.test.js tests/devReload.test.js tests/configuration.test.js",
+    "test:e2e": "E2E_HEADLESS=1 npm --prefix e2e test",
+    "test:e2e:headed": "npm --prefix e2e test",
+    "screenshot": "node dev/screenshot.mjs",
+    "browser:incognito": "./run_tests.sh",
+    "check": "npm test && npm run test:e2e"
   }
 }

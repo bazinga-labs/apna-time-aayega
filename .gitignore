@@ -2,3 +2,7 @@ node_modules/
 e2e/node_modules/
 e2e/test-results/
 .DS_Store
+.dev-profile/
+screenshots/
+dist/
+.release.env
