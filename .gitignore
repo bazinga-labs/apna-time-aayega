@@ -6,3 +6,4 @@ e2e/test-results/
 screenshots/
 dist/
 .release.env
+client_secret*.json
