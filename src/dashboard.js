@@ -2,7 +2,7 @@
  * Settings dashboard: topbar status and analysis, collapsible sections, and the dev reload hook.
  */
 import { formatDuration } from './lib/time.js';
-import { startDevReload } from './lib/devReload.js';
+import { seedFromWatcher, startDevReload } from './lib/devReload.js';
 import { initCollapsibles } from './lib/collapsible.js';
 import { initSettings } from './settings.js';
 
@@ -67,6 +67,11 @@ async function runAnalysisNow() {
 analyzeNowBtn.addEventListener('click', runAnalysisNow);
 
 async function init() {
+  // Dev only (./run_tests.sh --browser): save .test.env settings, then reload without the token.
+  if (await seedFromWatcher()) {
+    location.replace(`${location.pathname}${location.search}`);
+    return;
+  }
   initCollapsibles({
     sections: [...document.querySelectorAll('.collapsible')],
     toggleAllButton: document.getElementById('toggleAllBtn'),

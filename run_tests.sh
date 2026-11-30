@@ -3,7 +3,8 @@
 # run_tests.sh - install what's needed, then open an incognito browser window with
 # this extension loaded, so you can check a change by eye.
 #
-# Usage:  ./run_tests.sh
+# Usage:  ./run_tests.sh             incognito Chromium window (Playwright's build)
+#         ./run_tests.sh --browser   your real Chrome, normal window (see dev/openBrowser.mjs)
 #
 # Steps:
 #   1. Make sure Node.js 18+ is installed (installs it with Homebrew if missing).
@@ -12,9 +13,20 @@
 #      (a temporary copy with "incognito": "split"; see dev/incognito.mjs for why).
 #
 # Why Playwright's Chromium and not Google Chrome: Chrome 137+ ignores --load-extension.
-# Env: CHECK_BROWSER_PAGE=src/popup.html  open a different extension page.
+# Settings from .test.env (see .test.env.example) are loaded in both modes; DEV_SEED=0 skips them.
+# Env: CHECK_BROWSER_PAGE=src/popup.html  open a different extension page (incognito mode).
+#      BROWSER_APP="Google Chrome"        app used by --browser.
 
 set -euo pipefail
+
+MODE=incognito
+for arg in "$@"; do
+  case "$arg" in
+    --browser) MODE=browser ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) printf 'unknown option: %s (try --help)\n' "$arg" >&2; exit 2 ;;
+  esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
@@ -45,6 +57,12 @@ else
   node_ok || die "Node.js 18+ is still not available after the install."
 fi
 command -v npm >/dev/null 2>&1 || die "npm is missing. Reinstall Node.js."
+
+# --browser needs only Node: it opens your installed Chrome.
+if [ "$MODE" = browser ]; then
+  log "Opening the dashboard in your browser"
+  exec node dev/openBrowser.mjs
+fi
 
 # 2. Playwright + Chromium (both are no-ops when already installed)
 log "Installing dependencies (e2e/)"
