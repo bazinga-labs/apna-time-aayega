@@ -37,6 +37,7 @@ npm run check      # unit tests + headless end-to-end tests
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Starts the watcher and opens Chromium with the extension and the dashboard (`?devReload`). Your API key and settings persist in `.dev-profile/` (git-ignored). |
+| `.test.env` | Optional, git-ignored. Copy `.test.env.example` to `.test.env` and fill in your Google Maps API key, Home and Work addresses, travel windows, traffic model, pre-meeting buffer, avoid options, notifications and busy times. `npm run dev` writes these into the dev profile at launch (replacing the profile's saved settings); `DEV_SEED=0 npm run dev` skips that. `npm run env:check` prints what would be loaded with the key masked. The incognito run (`./run_tests.sh`) does not load it. |
 | `npm test` | Unit tests (`tests/*.test.js`). |
 | `npm run test:e2e` | Headless Playwright tests against a mocked Google API. `npm run test:e2e:headed` shows the browser. |
 | `./run_tests.sh` | Installs what's missing (Node via Homebrew, Playwright, Chromium), then opens an **incognito** Chromium window with the extension loaded and allowed in incognito. Nothing is saved; the profile is deleted on exit. It loads a temporary copy of the extension with `"incognito": "split"`, because Chromium blocks pages of the default (`spanning`) mode in incognito tabs with `ERR_BLOCKED_BY_CLIENT`; your `manifest.json` is not changed. The copy is a snapshot (no live reload) and incognito storage starts empty. Set `CHECK_BROWSER_PAGE=src/popup.html` to open another page. |

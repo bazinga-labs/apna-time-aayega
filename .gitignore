@@ -7,3 +7,4 @@ screenshots/
 dist/
 .release.env
 client_secret*.json
+.test.env
