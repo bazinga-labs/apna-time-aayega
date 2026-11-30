@@ -5,6 +5,7 @@
 #
 # Usage:  ./run_tests.sh             incognito Chromium window (Playwright's build)
 #         ./run_tests.sh --browser   your real Chrome, normal window (see dev/openBrowser.mjs)
+#         ./run_tests.sh --browser --setup   same, after guiding the one-time "Load unpacked"
 #
 # Steps:
 #   1. Make sure Node.js 18+ is installed (installs it with Homebrew if missing).
@@ -20,10 +21,12 @@
 set -euo pipefail
 
 MODE=incognito
+SETUP=
 for arg in "$@"; do
   case "$arg" in
     --browser) MODE=browser ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --setup) SETUP=--setup ;;
+    -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown option: %s (try --help)\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -61,7 +64,7 @@ command -v npm >/dev/null 2>&1 || die "npm is missing. Reinstall Node.js."
 # --browser needs only Node: it opens your installed Chrome.
 if [ "$MODE" = browser ]; then
   log "Opening the dashboard in your browser"
-  exec node dev/openBrowser.mjs
+  exec node dev/openBrowser.mjs $SETUP
 fi
 
 # 2. Playwright + Chromium (both are no-ops when already installed)
