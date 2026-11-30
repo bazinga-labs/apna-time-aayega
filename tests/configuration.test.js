@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getActiveWindow, isWindowConfigured, windowLabel } from '../src/lib/predictor.js';
+import { getActiveWindow, hasWindowEndpoints, isWindowConfigured, windowLabel } from '../src/lib/predictor.js';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/lib/storage.js';
 
 const withAddresses = (overrides = {}) =>
@@ -32,6 +32,12 @@ test('a window is not configured when an endpoint has no address', () => {
 test('a window is not configured without a Maps API key', () => {
   const settings = withAddresses({ googleMapsApiKey: '' });
   assert.equal(isWindowConfigured(settings, getActiveWindow(settings)), false);
+});
+
+test('hasWindowEndpoints ignores the API key', () => {
+  const settings = withAddresses({ googleMapsApiKey: '' });
+  assert.equal(hasWindowEndpoints(settings, getActiveWindow(settings)), true);
+  assert.equal(hasWindowEndpoints(settings, null), false);
 });
 
 test('windowLabel names a window after its origin and destination labels', () => {

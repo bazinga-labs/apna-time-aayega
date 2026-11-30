@@ -333,7 +333,7 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.close();
   });
 
-  test('popup disables Check My Commute and explains setup when addresses are missing', async () => {
+  test('popup disables Check Commute and explains setup when addresses are missing', async () => {
     await seed({
       savedAddresses: [
         { id: 'addr-home', label: 'Home', address: '', placeId: '', latLng: null, source: 'default' },
@@ -346,6 +346,79 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     const text = await page.textContent('li:has(button[data-window-id="win-morning"]) .window-result');
     assert.match(text, /Add origin and destination addresses/);
     assert.deepEqual(errors, []);
+    await page.close();
+  });
+
+  test('popup row is compact: title and schedule on one line, two actions, then the result', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#windowList li');
+    const row = page.locator('li:has(button[data-window-id="win-morning"])');
+    assert.match(await row.locator('.window-head').textContent(), /Home → Office.*Weekdays • 8:30 AM–10:00 AM/);
+    assert.equal(await row.locator('.window-actions button').count(), 2);
+    assert.equal((await row.locator('button[data-window-id]').textContent()).trim(), 'Check Commute');
+    assert.equal((await row.locator('button[data-maps-url]').textContent()).trim(), 'Open in Google Maps');
+    const url = new URL(await row.locator('button[data-maps-url]').getAttribute('data-maps-url'));
+    assert.equal(url.origin + url.pathname, 'https://www.google.com/maps/dir/');
+    assert.equal(url.searchParams.get('origin'), BASE_SETTINGS.savedAddresses[0].address);
+    assert.equal(url.searchParams.get('destination'), BASE_SETTINGS.savedAddresses[1].address);
+    assert.equal(await page.locator('#keyBanner').isVisible(), false);
+    assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('without an API key the badge and popup turn red, but Open in Google Maps still works', async () => {
+    await seed({ googleMapsApiKey: '' });
+    const sw = await worker();
+    await waitFor(
+      async () => (await sw.evaluate(() => chrome.action.getBadgeText({}))) === 'KEY',
+      'the red KEY badge'
+    );
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#windowList li');
+    assert.equal(await page.locator('#keyBanner').isVisible(), true);
+    assert.match(await page.textContent('#keyBanner'), /API key missing/);
+    assert.match(await page.getAttribute('#brandDot', 'class'), /is-alert/);
+    assert.ok(await page.isDisabled('button[data-window-id="win-morning"]'));
+    assert.equal(await page.isDisabled('li:has(button[data-window-id="win-morning"]) button[data-maps-url]'), false);
+    assert.deepEqual(errors, []);
+    await page.close();
+
+    // Saving a key clears the badge.
+    await seed();
+    await waitFor(
+      async () => (await sw.evaluate(() => chrome.action.getBadgeText({}))) !== 'KEY',
+      'the KEY badge to clear'
+    );
+  });
+
+  test('Share this plugin opens an inline panel with the store link, message, and share targets', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#windowList li');
+    await page.click('#shareBtn');
+    assert.equal(await page.locator('#sharePanel').isVisible(), true);
+    assert.equal(await page.locator('#windowList').isVisible(), false);
+    const link = await page.inputValue('#shareLink');
+    assert.match(link, /^https:\/\/chromewebstore\.google\.com\/detail\/apna-time-aayega\//);
+    assert.ok((await page.inputValue('#shareMessage')).includes(link));
+
+    const opened = [];
+    await page.evaluate(() => {
+      window.__tabs = [];
+      chrome.tabs.create = async (opts) => window.__tabs.push(opts.url);
+    });
+    await page.click('#shareWhatsappBtn');
+    await page.click('#shareEmailBtn');
+    const tabs = await page.evaluate(() => window.__tabs);
+    opened.push(...tabs);
+    assert.match(opened[0], /^https:\/\/wa\.me\/\?text=/);
+    assert.match(opened[1], /^mailto:\?subject=/);
+
+    await page.click('#shareBackBtn');
+    assert.equal(await page.locator('#sharePanel').isVisible(), false);
+    assert.equal(await page.locator('#windowList').isVisible(), true);
+    assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
     await page.close();
   });
 

@@ -9,6 +9,7 @@ A Manifest V3 Chrome Extension that checks Google Maps **Routes API** traffic pr
 - **Address Book + Places Autocomplete**: Each address is a compact `[Label] [Address]` row with **Places API (New)** autocomplete. A **Google Takeout GeoJSON** importer (`Saved Places.json` / `Labeled places.json`) is included, since `maps.google.com` has no public API for personal saved lists.
 - **Busy Times**: Add manual busy blocks under Preferences. Departures whose trip plus buffer overlaps a busy block are marked as conflicts.
 - **Daily Scheduler & Desktop Alert**: Uses `chrome.alarms` and `chrome.notifications` to run each enabled window at 30 minutes before it opens, and updates the extension badge with the best departure time.
+- **Popup**: Compact rows, one per travel window, showing `Home → Office`, the schedule, **Check Commute**, **Open in Google Maps** (live directions), and the latest result. The toolbar badge and a banner turn red while no Google Maps API key is saved. **Share this plugin** opens a panel with the Chrome Web Store link to copy or send over WhatsApp or email.
 - **Dashboard**: A single page with four collapsible sections (Travel Windows, Address Book, Preferences, API & Connections). All sections start collapsed. The toolbar button expands or collapses them all.
 
 ## Load the Extension in Chrome

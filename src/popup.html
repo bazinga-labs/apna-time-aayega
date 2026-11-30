@@ -10,7 +10,7 @@
   <div class="popup-shell">
     <header class="popup-header">
       <div class="brand">
-        <span class="brand-dot"></span>
+        <span id="brandDot" class="brand-dot"></span>
         <div>
           <h1>Apna Time Aayega</h1>
           <p id="subtitle" class="subtitle">Loading...</p>
@@ -25,13 +25,37 @@
     </header>
 
     <main id="mainContent">
+      <div id="keyBanner" class="key-banner hidden" role="alert">
+        <span>Google Maps API key missing. Add it in the dashboard to check commute times.</span>
+        <button id="addKeyBtn" type="button" class="btn btn-danger btn-sm">Add key</button>
+      </div>
       <ul id="windowList" class="window-list"></ul>
       <p id="emptyState" class="empty-state hidden">No travel windows yet. Add one in the dashboard.</p>
       <div id="errorBanner" class="error-banner hidden"></div>
     </main>
 
-    <footer class="popup-footer">
-      <button id="dashboardLinkBtn" class="btn btn-primary full-width">Open Dashboard</button>
+    <section id="sharePanel" class="share-panel hidden" aria-labelledby="shareTitle">
+      <div class="share-head">
+        <h2 id="shareTitle">Share this plugin</h2>
+        <button id="shareBackBtn" type="button" class="btn btn-secondary btn-sm">Back</button>
+      </div>
+      <label class="share-label" for="shareLink">Chrome Web Store link</label>
+      <div class="share-row">
+        <input id="shareLink" type="text" readonly />
+        <button id="copyLinkBtn" type="button" class="btn btn-primary btn-sm">Copy</button>
+      </div>
+      <label class="share-label" for="shareMessage">Message</label>
+      <textarea id="shareMessage" rows="4"></textarea>
+      <div class="share-row share-actions">
+        <button id="copyMessageBtn" type="button" class="btn btn-secondary btn-sm">Copy message</button>
+        <button id="shareWhatsappBtn" type="button" class="btn btn-secondary btn-sm">WhatsApp</button>
+        <button id="shareEmailBtn" type="button" class="btn btn-secondary btn-sm">Email</button>
+      </div>
+    </section>
+
+    <footer id="popupFooter" class="popup-footer">
+      <button id="dashboardLinkBtn" class="btn btn-primary">Open Dashboard</button>
+      <button id="shareBtn" class="btn btn-secondary">Share this plugin</button>
     </footer>
   </div>
   <script type="module" src="popup.js"></script>

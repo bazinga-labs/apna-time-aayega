@@ -307,18 +307,21 @@ test('background.js loads all module imports and registers MV3 listeners cleanly
     action: {
       setBadgeText: async () => {},
       setBadgeBackgroundColor: async () => {},
+      getBadgeText: async () => '',
     },
     storage: {
       local: {
         get: async () => ({}),
         set: async () => {},
       },
+      onChanged: noopEvent(),
     },
   };
 
   const bg = await import('../src/background.js');
   assert.equal(typeof bg.syncAllWindowAlarms, 'function');
   assert.equal(typeof bg.runCommuteAnalysis, 'function');
+  assert.equal(typeof bg.syncKeyBadge, 'function');
   delete globalThis.chrome;
 });
 

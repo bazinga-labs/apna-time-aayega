@@ -45,10 +45,28 @@ export async function syncAllWindowAlarms() {
   return scheduled;
 }
 
+const KEY_BADGE_TEXT = 'KEY';
+const BADGE_RED = '#DC2626';
+
+/**
+ * Shows a red "KEY" badge while no Google Maps API key is saved, and removes it once one is.
+ */
+export async function syncKeyBadge() {
+  const settings = await getSettings();
+  if (!settings.googleMapsApiKey) {
+    await chrome.action.setBadgeText({ text: KEY_BADGE_TEXT });
+    await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
+    return;
+  }
+  if ((await chrome.action.getBadgeText({})) === KEY_BADGE_TEXT) {
+    await chrome.action.setBadgeText({ text: '' });
+  }
+}
+
 async function updateBadge(analysis) {
   if (!analysis.bestSlot) {
     await chrome.action.setBadgeText({ text: '!' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#DC2626' });
+    await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
     return;
   }
 
@@ -99,8 +117,12 @@ export async function runCommuteAnalysis({ windowId = null, targetDateMode = 'au
 
   if (!isWindowConfigured(settings, travelWindow)) {
     const name = windowLabel(settings, travelWindow);
-    await chrome.action.setBadgeText({ text: 'CFG' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    if (!settings.googleMapsApiKey) {
+      await syncKeyBadge();
+    } else {
+      await chrome.action.setBadgeText({ text: 'CFG' });
+      await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    }
     if (notify && settings.notificationsEnabled) {
       await chrome.notifications.create(NOTIFICATION_ID, {
         type: 'basic',
@@ -145,10 +167,18 @@ reopenDashboardAfterDevReload().catch(console.error);
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.remove(LEGACY_STORAGE_KEYS).catch(console.error);
   syncAllWindowAlarms().catch(console.error);
+  syncKeyBadge().catch(console.error);
 });
 
+// Badges do not survive a browser restart, so restore the red state on startup.
 chrome.runtime.onStartup.addListener(() => {
   syncAllWindowAlarms().catch(console.error);
+  syncKeyBadge().catch(console.error);
+});
+
+// Saving or clearing the key in the dashboard flips the red state immediately.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.commuteSettings) syncKeyBadge().catch(console.error);
 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {

@@ -49,7 +49,7 @@ export function getActiveWindow(settings) {
 /**
  * Resolves a window's origin and destination entries in the Address Book.
  */
-function resolveWindowEndpoints(settings, travelWindow) {
+export function resolveWindowEndpoints(settings, travelWindow) {
   const saved = settings?.savedAddresses || [];
   return {
     originEntry: saved.find((a) => a.id === travelWindow?.originAddressId) || null,
@@ -67,13 +67,21 @@ export function windowLabel(settings, travelWindow) {
 }
 
 /**
- * True when an API key is set and both endpoints have an address or coordinates.
+ * True when both endpoints have an address or coordinates (the API key is not checked).
  */
-export function isWindowConfigured(settings, travelWindow) {
-  if (!settings?.googleMapsApiKey || !travelWindow) return false;
+export function hasWindowEndpoints(settings, travelWindow) {
+  if (!travelWindow) return false;
   const { originEntry, destEntry } = resolveWindowEndpoints(settings, travelWindow);
   const usable = (entry) => Boolean(entry?.address || entry?.latLng);
   return usable(originEntry) && usable(destEntry);
+}
+
+/**
+ * True when an API key is set and both endpoints have an address or coordinates.
+ */
+export function isWindowConfigured(settings, travelWindow) {
+  if (!settings?.googleMapsApiKey) return false;
+  return hasWindowEndpoints(settings, travelWindow);
 }
 
 /**

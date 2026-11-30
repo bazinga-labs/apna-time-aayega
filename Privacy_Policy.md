@@ -25,6 +25,10 @@ When you run a commute check or type in the address field, the extension sends r
 
 Google processes these requests under its own terms and privacy policy: https://cloud.google.com/maps-platform/terms and https://policies.google.com/privacy
 
+## Sharing and Google Maps links
+
+The "Share this plugin" panel and the "Open in Google Maps" button only open a new tab. Sharing opens WhatsApp or your email app with a message containing the public Chrome Web Store link. "Open in Google Maps" opens Google Maps directions for the origin and destination of that travel window, so those addresses are sent to Google when you click it. The extension sends no other data when you use these buttons.
+
 ## Data the extension does not collect
 
 The extension does not collect analytics, does not use advertising or tracking, does not sell or share data with third parties, and does not read your browsing history, your Google account or your calendar.
