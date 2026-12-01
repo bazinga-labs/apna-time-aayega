@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Apna Time Aayega",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Predicts the best daily departure time for each commute using Google Maps Routes API traffic predictions and your manual busy times.",
   "permissions": [
     "storage",
