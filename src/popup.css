@@ -352,6 +352,29 @@ h1 {
   font-weight: 600;
 }
 .key-banner.hidden { display: none; }
+
+.update-notice {
+  display: grid;
+  gap: 6px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 6px;
+}
+.update-notice.hidden { display: none; }
+.update-notice-title { margin: 0; font-size: 12px; font-weight: 700; }
+.update-notice-notes {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: #0f172a;
+}
 .key-banner .btn { white-space: nowrap; flex-shrink: 0; }
 
 /* Share panel */

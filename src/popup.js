@@ -1,12 +1,14 @@
 /**
  * Toolbar popup: one compact row per Travel Window (check, open in Maps, last result),
- * a red banner while the API key is missing, and an inline "Share this plugin" panel.
+ * a red banner while the API key is missing, an update notice after a version bump,
+ * and an inline "Share this plugin" panel.
  */
 import { formatClockTime } from './lib/time.js';
 import { getState } from './lib/storage.js';
 import { hasWindowEndpoints, isWindowConfigured, resolveWindowEndpoints, windowLabel } from './lib/predictor.js';
 import { buildMapsDirectionsUrl } from './lib/maps.js';
-import { STORE_URL, buildShareMessage, mailtoUrl, whatsappUrl } from './lib/share.js';
+import { bindShareActions, fillShareFields } from './lib/share.js';
+import { mountUpdateNotice } from './lib/updateNotice.js';
 
 const DAY_NAMES = ['Su', 'M', 'T', 'W', 'Th', 'F', 'Sa'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -173,30 +175,21 @@ function setShareOpen(open) {
   sharePanel.classList.toggle('hidden', !open);
   mainContent.classList.toggle('hidden', open);
   popupFooter.classList.toggle('hidden', open);
-  if (open) {
-    shareLink.value = STORE_URL;
-    shareMessage.value = buildShareMessage();
-  }
-}
-
-async function copyText(text, button) {
-  const original = button.textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    button.textContent = 'Copied';
-  } catch {
-    button.textContent = 'Copy failed';
-  }
-  setTimeout(() => {
-    button.textContent = original;
-  }, 1500);
+  if (open) fillShareFields(shareLink, shareMessage);
 }
 
 document.getElementById('shareBtn').addEventListener('click', () => setShareOpen(true));
 document.getElementById('shareBackBtn').addEventListener('click', () => setShareOpen(false));
-document.getElementById('copyLinkBtn').addEventListener('click', (e) => copyText(shareLink.value, e.currentTarget));
-document.getElementById('copyMessageBtn').addEventListener('click', (e) => copyText(shareMessage.value, e.currentTarget));
-document.getElementById('shareWhatsappBtn').addEventListener('click', () => openTab(whatsappUrl(shareMessage.value)));
-document.getElementById('shareEmailBtn').addEventListener('click', () => openTab(mailtoUrl({ body: shareMessage.value })));
+bindShareActions({
+  linkInput: shareLink,
+  messageInput: shareMessage,
+  copyLinkButton: document.getElementById('copyLinkBtn'),
+  copyMessageButton: document.getElementById('copyMessageBtn'),
+  whatsappButton: document.getElementById('shareWhatsappBtn'),
+  emailButton: document.getElementById('shareEmailBtn'),
+  openTab,
+});
+
+mountUpdateNotice(document.getElementById('updateNotice')).catch((err) => showError(err?.message || String(err)));
 
 render().catch((err) => showError(err?.message || String(err)));

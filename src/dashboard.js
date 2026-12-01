@@ -1,10 +1,13 @@
 /**
- * Settings dashboard: topbar status and analysis, collapsible sections, and the dev reload hook.
+ * Settings dashboard: topbar status and analysis, collapsible sections, the share card,
+ * the update notice, and the dev reload hook.
  */
 import { formatDuration } from './lib/time.js';
 import { seedFromWatcher, startDevReload } from './lib/devReload.js';
 import { initCollapsibles } from './lib/collapsible.js';
+import { bindShareActions, fillShareFields } from './lib/share.js';
 import { initSettings } from './settings.js';
+import { mountUpdateNotice } from './lib/updateNotice.js';
 
 const toastBanner = document.getElementById('toastBanner');
 const alarmStatusText = document.getElementById('alarmStatusText');
@@ -78,6 +81,19 @@ async function init() {
   });
   await initSettings({ showToast, onChanged: refreshAlarmStatus });
   await refreshAlarmStatus();
+  const shareLink = document.getElementById('shareLink');
+  const shareMessage = document.getElementById('shareMessage');
+  fillShareFields(shareLink, shareMessage);
+  bindShareActions({
+    linkInput: shareLink,
+    messageInput: shareMessage,
+    copyLinkButton: document.getElementById('copyLinkBtn'),
+    copyMessageButton: document.getElementById('copyMessageBtn'),
+    whatsappButton: document.getElementById('shareWhatsappBtn'),
+    emailButton: document.getElementById('shareEmailBtn'),
+    openTab: (url) => chrome.tabs.create({ url }),
+  });
+  await mountUpdateNotice(document.getElementById('updateNotice'));
   startDevReload();
 }
 

@@ -24,7 +24,7 @@
 # What it does:
 #   1. Runs the unit tests (npm test).
 #   2. Bumps "version" in manifest.json (and package.json to match).
-#   3. Stages manifest.json, src/ and icons/ with the dev-only localhost host permission
+#   3. Stages manifest.json, release_notes.txt, src/ and icons/ with the dev-only localhost host permission
 #      (http://127.0.0.1:8765/*) stripped out of the manifest.
 #   4. Writes dist/apna-time-aayega-<version>.tar.gz (the tarball) and
 #      dist/apna-time-aayega-<version>.zip (the Web Store only accepts .zip uploads).
@@ -220,7 +220,7 @@ set_version package.json
 # ---- 3. stage ----------------------------------------------------------------------
 log "Staging files"
 STAGE="$(mktemp -d)"
-cp -R manifest.json src icons "$STAGE/"
+cp -R manifest.json release_notes.txt src icons "$STAGE/"
 find "$STAGE" -name '.DS_Store' -delete
 
 # Strip the dev-only localhost host permission (used by live reload) from the shipped manifest.
@@ -240,10 +240,10 @@ rm -f "$TARBALL" "$ZIPFILE"
 
 log "Creating $(basename "$TARBALL")"
 # COPYFILE_DISABLE stops macOS tar from adding ._* AppleDouble files.
-( cd "$STAGE" && COPYFILE_DISABLE=1 tar -czf "$TARBALL" manifest.json src icons )
+( cd "$STAGE" && COPYFILE_DISABLE=1 tar -czf "$TARBALL" manifest.json release_notes.txt src icons )
 
 log "Creating $(basename "$ZIPFILE") (Web Store upload format)"
-( cd "$STAGE" && zip -qr -X "$ZIPFILE" manifest.json src icons )
+( cd "$STAGE" && zip -qr -X "$ZIPFILE" manifest.json release_notes.txt src icons )
 
 # ---- 5. publish --------------------------------------------------------------------
 if [ "$PUBLISH" -eq 0 ]; then

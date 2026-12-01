@@ -21,3 +21,41 @@ export function whatsappUrl(message) {
 export function mailtoUrl({ subject = SHARE_SUBJECT, body }) {
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+/** Puts the store link and the default message into the share fields. */
+export function fillShareFields(linkInput, messageInput) {
+  linkInput.value = STORE_URL;
+  messageInput.value = buildShareMessage();
+}
+
+/**
+ * Wires Copy, WhatsApp, and Email. `openTab` receives the URL to open.
+ * The caller fills the fields; this reads whatever the user left in them.
+ */
+export function bindShareActions({
+  linkInput,
+  messageInput,
+  copyLinkButton,
+  copyMessageButton,
+  whatsappButton,
+  emailButton,
+  openTab,
+}) {
+  async function copyText(text, button) {
+    const original = button.textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Copy failed';
+    }
+    setTimeout(() => {
+      button.textContent = original;
+    }, 1500);
+  }
+
+  copyLinkButton.addEventListener('click', (event) => copyText(linkInput.value, event.currentTarget));
+  copyMessageButton.addEventListener('click', (event) => copyText(messageInput.value, event.currentTarget));
+  whatsappButton.addEventListener('click', () => openTab(whatsappUrl(messageInput.value)));
+  emailButton.addEventListener('click', () => openTab(mailtoUrl({ body: messageInput.value })));
+}

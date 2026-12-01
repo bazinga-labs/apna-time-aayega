@@ -122,6 +122,7 @@ input[type="text"],
 input[type="password"],
 input[type="time"],
 input[type="number"],
+textarea,
 select {
   width: 100%;
   padding: 9px 10px;
@@ -223,6 +224,31 @@ select {
   font-weight: 600;
 }
 
+.update-notice {
+  display: grid;
+  gap: 8px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.update-notice-title { margin: 0; font-size: 14px; font-weight: 700; }
+
+.update-notice-notes {
+  margin: 0;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text);
+}
+
 .toast.info { background: #e0f2fe; color: #0369a1; }
 
 .toast.success { background: var(--ok-bg); color: var(--ok); }
@@ -320,6 +346,10 @@ select {
 }
 
 .conn-row > label { font-weight: 600; font-size: 14px; }
+
+.share-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.share-row input[type="text"] { flex: 1 1 260px; width: auto; }
+#sec-share textarea { min-height: 96px; resize: vertical; font-family: inherit; }
 
 .conn-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
