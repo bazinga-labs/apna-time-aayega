@@ -30,6 +30,7 @@
       </div>
     </header>
 
+    <div id="updateNotice" class="update-notice hidden" role="status"></div>
     <div id="toastBanner" class="toast hidden"></div>
 
     <div class="section-toolbar">
@@ -136,6 +137,32 @@
             </ul>
           </div>
           <p class="help-text">Needs the Routes API and Places API (New). Stored locally in <code>chrome.storage.local</code>.</p>
+        </div>
+      </section>
+
+      <section class="card collapsible">
+        <button type="button" class="card-toggle" aria-controls="sec-share" aria-expanded="false">
+          <span class="card-title">Share this plugin</span>
+          <span class="chevron" aria-hidden="true"></span>
+        </button>
+        <div id="sec-share" class="card-body">
+          <p class="help-text">Send the Chrome Web Store link. Nothing about your commute is included.</p>
+          <div class="form-group">
+            <label for="shareLink">Chrome Web Store link</label>
+            <div class="share-row">
+              <input id="shareLink" type="text" readonly />
+              <button id="copyLinkBtn" type="button" class="btn btn-primary btn-sm">Copy</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="shareMessage">Message</label>
+            <textarea id="shareMessage" rows="4"></textarea>
+          </div>
+          <div class="share-row">
+            <button id="copyMessageBtn" type="button" class="btn btn-secondary btn-sm">Copy message</button>
+            <button id="shareWhatsappBtn" type="button" class="btn btn-secondary btn-sm">WhatsApp</button>
+            <button id="shareEmailBtn" type="button" class="btn btn-secondary btn-sm">Email</button>
+          </div>
         </div>
       </section>
     </main>

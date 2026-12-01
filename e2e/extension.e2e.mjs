@@ -258,16 +258,16 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     const { page, errors } = await openPage('src/dashboard.html');
     await page.waitForSelector('.collapsible');
     const titles = await page.locator('.collapsible .card-title').allTextContents();
-    assert.deepEqual(titles, ['Travel Windows', 'Address Book', 'Preferences', 'API & Connections']);
+    assert.deepEqual(titles, ['Travel Windows', 'Address Book', 'Preferences', 'API & Connections', 'Share this plugin']);
     assert.equal(await page.locator('.collapsible.is-open').count(), 0);
     assert.equal(await page.textContent('#toggleAllBtn'), 'Expand all');
 
     await page.click('#toggleAllBtn');
-    assert.equal(await page.locator('.collapsible.is-open').count(), 4);
+    assert.equal(await page.locator('.collapsible.is-open').count(), 5);
     assert.equal(await page.textContent('#toggleAllBtn'), 'Collapse all');
 
     await page.click('.collapsible:has(.card-title:text-is("Preferences")) .card-toggle');
-    assert.equal(await page.locator('.collapsible.is-open').count(), 3);
+    assert.equal(await page.locator('.collapsible.is-open').count(), 4);
     assert.equal(await page.textContent('#toggleAllBtn'), 'Expand all');
     assert.deepEqual(errors, []);
     await page.close();
@@ -420,6 +420,61 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     assert.equal(await page.locator('#windowList').isVisible(), true);
     assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
     await page.close();
+  });
+
+  test('dashboard Share this plugin card has the store link, message, and share targets', async () => {
+    await seed();
+    const { page, errors } = await openPage('src/dashboard.html');
+    await page.waitForSelector('#toggleAllBtn');
+    await expandAll(page);
+    await page.locator('#shareLink').waitFor();
+    const link = await page.inputValue('#shareLink');
+    assert.match(link, /^https:\/\/chromewebstore\.google\.com\/detail\/apna-time-aayega\//);
+    assert.ok((await page.inputValue('#shareMessage')).includes(link));
+
+    await page.evaluate(() => {
+      window.__tabs = [];
+      chrome.tabs.create = async (opts) => window.__tabs.push(opts.url);
+    });
+    await page.click('#shareWhatsappBtn');
+    await page.click('#shareEmailBtn');
+    const tabs = await page.evaluate(() => window.__tabs);
+    assert.match(tabs[0], /^https:\/\/wa\.me\/\?text=/);
+    assert.match(tabs[1], /^mailto:\?subject=/);
+    assert.deepEqual(errors, [], `script errors on dashboard share: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
+  test('an update notice shows the release notes in the popup and dashboard until dismissed', async () => {
+    await seed();
+    const sw = await worker();
+    await sw.evaluate(async () => {
+      await chrome.storage.local.set({ updateNotice: { version: '1.0.3', previousVersion: '1.0.2' } });
+    });
+
+    const popup = await openPage('src/popup.html');
+    await popup.page.locator('#updateNotice').waitFor();
+    const popupText = await popup.page.textContent('#updateNotice');
+    assert.match(popupText, /Updated from 1.0.2 to 1.0.3/);
+    assert.match(popupText, /Time-to-leave reminder/);
+    assert.doesNotMatch(popupText, /Developer tooling/);
+
+    const dash = await openPage('src/dashboard.html');
+    await dash.page.locator('#updateNotice').waitFor();
+    const dashText = await dash.page.textContent('#updateNotice');
+    assert.match(dashText, /Updated from 1.0.2 to 1.0.3/);
+    assert.match(dashText, /Open in Google Maps/);
+    assert.doesNotMatch(dashText, /Developer tooling/);
+
+    await dash.page.click('#dismissUpdateNotice');
+    await dash.page.locator('#updateNotice').waitFor({ state: 'hidden' });
+    await popup.page.locator('#updateNotice').waitFor({ state: 'hidden' });
+    const stillThere = await sw.evaluate(async () => (await chrome.storage.local.get('updateNotice')).updateNotice);
+    assert.equal(stillThere, undefined);
+    assert.deepEqual(popup.errors, [], `script errors in popup: ${popup.errors.join(' | ')}`);
+    assert.deepEqual(dash.errors, [], `script errors in dashboard: ${dash.errors.join(' | ')}`);
+    await popup.page.close();
+    await dash.page.close();
   });
 
   test('an analysis schedules a time-to-leave reminder before the best slot, and settings can remove it', async () => {

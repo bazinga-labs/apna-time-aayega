@@ -22,6 +22,12 @@ import {
   planLeaveReminder,
 } from './lib/reminder.js';
 import { LEGACY_STORAGE_KEYS, getState, saveWindowAnalysis, getSettings } from './lib/storage.js';
+import {
+  UPDATE_NOTICE_KEY,
+  UPDATE_NOTIFICATION_ID,
+  shouldAnnounceUpdate,
+  updateNotificationCopy,
+} from './lib/updateNotice.js';
 
 const WINDOW_ALARM_PREFIX = 'commute-window:';
 const NOTIFICATION_ID = 'commute-daily-recommendation';
@@ -229,10 +235,32 @@ async function reopenDashboardAfterDevReload() {
 }
 reopenDashboardAfterDevReload().catch(console.error);
 
-chrome.runtime.onInstalled.addListener(() => {
+/**
+ * After a real version bump, remember a pending notice and, when desktop notifications
+ * are on, tell the user once. Same-version reloads and first installs do nothing here.
+ */
+export async function announceInstalledUpdate(details) {
+  const version = chrome.runtime.getManifest().version;
+  if (!shouldAnnounceUpdate(details, version)) return;
+  const previousVersion = details.previousVersion;
+  await chrome.storage.local.set({ [UPDATE_NOTICE_KEY]: { version, previousVersion } });
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled) return;
+  const copy = updateNotificationCopy({ version, previousVersion });
+  await chrome.notifications.create(UPDATE_NOTIFICATION_ID, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title: copy.title,
+    message: copy.message,
+    priority: 1,
+  });
+}
+
+chrome.runtime.onInstalled.addListener((details) => {
   chrome.storage.local.remove(LEGACY_STORAGE_KEYS).catch(console.error);
   syncAllWindowAlarms().catch(console.error);
   syncKeyBadge().catch(console.error);
+  announceInstalledUpdate(details).catch(console.error);
 });
 
 // Badges do not survive a browser restart, so restore the red state on startup.
@@ -270,7 +298,11 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 chrome.notifications.onClicked.addListener((notificationId) => {
-  if (notificationId === NOTIFICATION_ID || notificationId.startsWith(REMINDER_NOTIFICATION_PREFIX)) {
+  if (
+    notificationId === NOTIFICATION_ID ||
+    notificationId === UPDATE_NOTIFICATION_ID ||
+    notificationId.startsWith(REMINDER_NOTIFICATION_PREFIX)
+  ) {
     chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard.html') });
     chrome.notifications.clear(notificationId);
   }
