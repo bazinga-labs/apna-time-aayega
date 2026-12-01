@@ -3,7 +3,7 @@
  * Opens an incognito window in Playwright's Chromium with the unpacked extension loaded
  * and enabled for incognito, then shows the dashboard there.
  *
- * Normally run through ./run_tests.sh (which installs the prerequisites first).
+ * Normally run through ./run_tests.sh --incognito (which installs the prerequisites first).
  *
  * How it works:
  *  0. Copies the extension to a temp folder and sets "incognito": "split" in the COPY only.
@@ -21,6 +21,9 @@
  *  4. Verifies the page really loaded in incognito, then waits until you close the window or
  *     press Ctrl+C.
  *
+ * If a `.test.env` file exists, its settings are saved into the incognito window's own storage
+ * (incognito storage starts empty) and the page is reloaded. DEV_SEED=0 skips this.
+ *
  * Env: CHECK_BROWSER_PORT   debugging port (default 9333)
  *      CHECK_BROWSER_PAGE   extension page to open (default src/dashboard.html)
  */
@@ -29,6 +32,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadTestEnv } from './testEnv.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLAYWRIGHT_ENTRY = join(ROOT, 'e2e', 'node_modules', 'playwright', 'index.mjs');
@@ -37,15 +41,26 @@ const PAGE = process.env.CHECK_BROWSER_PAGE || 'src/dashboard.html';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!existsSync(PLAYWRIGHT_ENTRY)) {
-  console.error('Playwright is not installed. Run ./run_tests.sh, which installs it.');
+  console.error('Playwright is not installed. Run ./run_tests.sh --incognito, which installs it.');
   process.exit(1);
 }
 const { chromium } = await import(pathToFileURL(PLAYWRIGHT_ENTRY).href);
 
 const exe = chromium.executablePath();
 if (!existsSync(exe)) {
-  console.error(`Chromium not found at ${exe}. Run ./run_tests.sh, which installs it.`);
+  console.error(`Chromium not found at ${exe}. Run ./run_tests.sh --incognito, which installs it.`);
   process.exit(1);
+}
+
+// Read `.test.env` before starting anything so a typo fails fast.
+let seedSettings = null;
+if (process.env.DEV_SEED !== '0') {
+  try {
+    seedSettings = loadTestEnv();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
 }
 
 const profile = mkdtempSync(join(tmpdir(), 'cwp-incognito-'));
@@ -163,6 +178,13 @@ try {
     throw new Error('The extension page did not load in the incognito window (ERR_BLOCKED_BY_CLIENT?).');
   }
   console.log(`Verified: "${(await probe(incognitoPage)).title}" loaded in incognito.`);
+
+  // Incognito has its own empty storage, so write .test.env settings from inside this page.
+  if (seedSettings) {
+    await incognitoPage.evaluate((settings) => chrome.storage.local.set({ commuteSettings: settings }), seedSettings);
+    await incognitoPage.reload();
+    console.log('Loaded settings from .test.env into the incognito window (DEV_SEED=0 to skip).');
+  }
 
   // Close the helper tabs so only the incognito window remains. Match by URL because
   // Playwright can group the incognito page into the same context object.

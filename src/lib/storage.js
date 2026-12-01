@@ -51,6 +51,8 @@ export const DEFAULT_SETTINGS = {
   avoidHighways: false,
   avoidFerries: false,
   notificationsEnabled: true,
+  leaveReminderEnabled: true, // "time to leave" notification before the best departure time
+  leaveReminderLeadMinutes: 10, // how many minutes before it fires, 0 to 60
 };
 
 function normalizeAddress(entry) {

@@ -15,6 +15,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { diffFiles } from '../src/lib/devReload.js';
+import { loadTestEnv } from './testEnv.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOST = '127.0.0.1';
@@ -72,9 +73,38 @@ async function refresh() {
 
 const timer = setInterval(refresh, POLL_MS);
 
+// One-time hand-over of .test.env settings (used by ./run_tests.sh). Only answers
+// when DEV_SEED_TOKEN is set, the request carries that token, and it has not been used yet.
+let seedToken = process.env.DEV_SEED_TOKEN || null;
+
+function handleSeed(url, res) {
+  const token = url.searchParams.get('token');
+  if (!seedToken || token !== seedToken) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('forbidden');
+    return;
+  }
+  seedToken = null;
+  try {
+    const settings = loadTestEnv();
+    res.writeHead(settings ? 200 : 404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(settings ?? { error: 'no .test.env' }));
+    if (settings) console.log('Sent .test.env settings to the browser (one time).');
+  } catch (err) {
+    res.writeHead(500, { 'Content-Type': 'text/plain' });
+    res.end(err.message);
+    console.error(err.message);
+  }
+}
+
 const server = createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
+  const url = new URL(req.url, `http://${HOST}:${PORT}`);
+  if (url.pathname === '/seed') {
+    handleSeed(url, res);
+    return;
+  }
   if (req.url === '/version') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ version, files: current }));

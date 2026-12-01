@@ -13,12 +13,17 @@
  * Why not your installed Chrome: Chrome 137+ ignores --load-extension in branded builds.
  * Playwright's Chromium honours it. Install it once with:  npm run setup
  *
+ * If a `.test.env` file exists, its settings (API key, addresses, travel windows, preferences)
+ * are written into the profile at launch. See `.test.env.example`.
+ *
  * Env: DEV_HEADLESS=1  run without a window (smoke-checking only)
+ *      DEV_SEED=0      do not load `.test.env`, keep the profile's saved settings
  *      DEV_PROFILE_DIR use another profile directory
  */
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadTestEnv } from './testEnv.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PLAYWRIGHT_ENTRY = join(ROOT, 'e2e', 'node_modules', 'playwright', 'index.mjs');
@@ -30,6 +35,17 @@ if (!existsSync(PLAYWRIGHT_ENTRY)) {
 }
 
 const { chromium } = await import(pathToFileURL(PLAYWRIGHT_ENTRY).href);
+
+// Read `.test.env` before starting the browser so a typo fails fast.
+let seedSettings = null;
+if (process.env.DEV_SEED !== '0') {
+  try {
+    seedSettings = loadTestEnv();
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
+}
 
 // Importing the watcher starts it (it listens on 127.0.0.1:8765 and exits on port clashes).
 await import('./watch.mjs');
@@ -54,6 +70,11 @@ const worker =
   context.serviceWorkers().find((w) => w.url().startsWith('chrome-extension://')) ||
   (await context.waitForEvent('serviceworker', { timeout: 30000 }));
 const extId = new URL(worker.url()).host;
+
+if (seedSettings) {
+  await worker.evaluate((settings) => chrome.storage.local.set({ commuteSettings: settings }), seedSettings);
+  console.log('Loaded settings from .test.env (DEV_SEED=0 to skip).');
+}
 const dashboardUrl = `chrome-extension://${extId}/src/dashboard.html?devReload`;
 
 const page = context.pages()[0] || (await context.newPage());

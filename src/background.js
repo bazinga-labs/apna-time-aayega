@@ -14,10 +14,73 @@ import {
   isWindowConfigured,
   windowLabel,
 } from './lib/predictor.js';
+import {
+  REMINDER_ALARM_PREFIX,
+  REMINDER_NOTIFICATION_PREFIX,
+  buildReminderNotification,
+  isReminderStale,
+  planLeaveReminder,
+} from './lib/reminder.js';
 import { LEGACY_STORAGE_KEYS, getState, saveWindowAnalysis, getSettings } from './lib/storage.js';
 
 const WINDOW_ALARM_PREFIX = 'commute-window:';
 const NOTIFICATION_ID = 'commute-daily-recommendation';
+
+/**
+ * Keeps one "time to leave" alarm per window, derived from that window's latest analysis.
+ * Safe to call any time (after an analysis, a settings change, startup): alarms that are no
+ * longer wanted are cleared and the rest are re-created at the right time.
+ */
+export async function syncLeaveReminders() {
+  const { settings, analysesByWindow } = await getState();
+  const wanted = new Map();
+  if (settings.notificationsEnabled && settings.leaveReminderEnabled) {
+    for (const win of settings.travelWindows) {
+      if (!win.enabled) continue;
+      const plan = planLeaveReminder({
+        analysis: analysesByWindow[win.id],
+        leadMinutes: settings.leaveReminderLeadMinutes,
+      });
+      if (plan) wanted.set(`${REMINDER_ALARM_PREFIX}${win.id}`, plan.when);
+    }
+  }
+  for (const alarm of await chrome.alarms.getAll()) {
+    if (alarm.name.startsWith(REMINDER_ALARM_PREFIX) && !wanted.has(alarm.name)) {
+      await chrome.alarms.clear(alarm.name);
+    }
+  }
+  for (const [name, when] of wanted) {
+    await chrome.alarms.create(name, { when });
+  }
+}
+
+/**
+ * Fires shortly before the planned departure: re-checks traffic, then notifies.
+ */
+async function handleLeaveReminder(windowId) {
+  const { settings, analysesByWindow } = await getState();
+  const win = findTravelWindow(settings, windowId);
+  const planned = analysesByWindow[windowId];
+  if (!win?.enabled || !settings.notificationsEnabled || !settings.leaveReminderEnabled) return;
+  if (isReminderStale({ planned })) return;
+
+  // Re-check for current traffic. If it fails (offline, quota), fall back to the planned slot.
+  const fresh = await runCommuteAnalysis({ windowId, targetDateMode: 'today' }).catch(() => null);
+  const content = buildReminderNotification({
+    windowName: windowLabel(settings, win),
+    planned,
+    fresh,
+  });
+  if (!content) return;
+
+  await chrome.notifications.create(`${REMINDER_NOTIFICATION_PREFIX}${windowId}`, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title: content.title,
+    message: content.message,
+    priority: 2,
+  });
+}
 
 /**
  * Replaces every window alarm with one alarm per enabled Travel Window.
@@ -42,13 +105,32 @@ export async function syncAllWindowAlarms() {
     await chrome.alarms.create(`${WINDOW_ALARM_PREFIX}${win.id}`, { when });
     scheduled.push({ windowId: win.id, scheduledTime: when });
   }
+  await syncLeaveReminders();
   return scheduled;
+}
+
+const KEY_BADGE_TEXT = 'KEY';
+const BADGE_RED = '#DC2626';
+
+/**
+ * Shows a red "KEY" badge while no Google Maps API key is saved, and removes it once one is.
+ */
+export async function syncKeyBadge() {
+  const settings = await getSettings();
+  if (!settings.googleMapsApiKey) {
+    await chrome.action.setBadgeText({ text: KEY_BADGE_TEXT });
+    await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
+    return;
+  }
+  if ((await chrome.action.getBadgeText({})) === KEY_BADGE_TEXT) {
+    await chrome.action.setBadgeText({ text: '' });
+  }
 }
 
 async function updateBadge(analysis) {
   if (!analysis.bestSlot) {
     await chrome.action.setBadgeText({ text: '!' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#DC2626' });
+    await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
     return;
   }
 
@@ -99,8 +181,12 @@ export async function runCommuteAnalysis({ windowId = null, targetDateMode = 'au
 
   if (!isWindowConfigured(settings, travelWindow)) {
     const name = windowLabel(settings, travelWindow);
-    await chrome.action.setBadgeText({ text: 'CFG' });
-    await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    if (!settings.googleMapsApiKey) {
+      await syncKeyBadge();
+    } else {
+      await chrome.action.setBadgeText({ text: 'CFG' });
+      await chrome.action.setBadgeBackgroundColor({ color: '#475569' });
+    }
     if (notify && settings.notificationsEnabled) {
       await chrome.notifications.create(NOTIFICATION_ID, {
         type: 'basic',
@@ -123,6 +209,7 @@ export async function runCommuteAnalysis({ windowId = null, targetDateMode = 'au
 
   await saveWindowAnalysis(analysis.windowId, analysis);
   await updateBadge(analysis);
+  await syncLeaveReminders();
   if (notify && settings.notificationsEnabled) {
     await sendRecommendationNotification(analysis);
   }
@@ -145,13 +232,32 @@ reopenDashboardAfterDevReload().catch(console.error);
 chrome.runtime.onInstalled.addListener(() => {
   chrome.storage.local.remove(LEGACY_STORAGE_KEYS).catch(console.error);
   syncAllWindowAlarms().catch(console.error);
+  syncKeyBadge().catch(console.error);
 });
 
+// Badges do not survive a browser restart, so restore the red state on startup.
 chrome.runtime.onStartup.addListener(() => {
   syncAllWindowAlarms().catch(console.error);
+  syncKeyBadge().catch(console.error);
+});
+
+// Saving or clearing the key in the dashboard flips the red state immediately.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.commuteSettings) {
+    syncKeyBadge().catch(console.error);
+    syncLeaveReminders().catch(console.error);
+  }
 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name.startsWith(REMINDER_ALARM_PREFIX)) {
+    try {
+      await handleLeaveReminder(alarm.name.slice(REMINDER_ALARM_PREFIX.length));
+    } catch (err) {
+      console.error('Leave reminder failed:', err);
+    }
+    return;
+  }
   if (!alarm.name.startsWith(WINDOW_ALARM_PREFIX)) return;
   const windowId = alarm.name.slice(WINDOW_ALARM_PREFIX.length);
   try {
@@ -164,7 +270,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 chrome.notifications.onClicked.addListener((notificationId) => {
-  if (notificationId === NOTIFICATION_ID) {
+  if (notificationId === NOTIFICATION_ID || notificationId.startsWith(REMINDER_NOTIFICATION_PREFIX)) {
     chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard.html') });
     chrome.notifications.clear(notificationId);
   }

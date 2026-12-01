@@ -6,8 +6,8 @@
 import { checkTimeFor, formatClockTime } from './lib/time.js';
 import { getSettings, saveSettings } from './lib/storage.js';
 import { attachAddressAutocomplete } from './lib/autocomplete.js';
-import { mergeSavedAddresses, parseImportedSavedPlaces } from './lib/savedPlaces.js';
 import { windowLabel } from './lib/predictor.js';
+import { clampLeadMinutes } from './lib/reminder.js';
 
 // Day numbers follow Date.getDay(): Sunday is 0.
 const DAY_BUTTONS = [
@@ -137,16 +137,6 @@ async function removeAddress(draft) {
       ? `Removed ${draft.label}. Windows that used it need a new origin or destination.`
       : `Removed ${draft.label}.`
   );
-}
-
-async function importTakeout(file) {
-  const imported = parseImportedSavedPlaces(await file.text());
-  settings = await saveSettings({ savedAddresses: mergeSavedAddresses(savedAddresses(), imported) });
-  addressDrafts = settings.savedAddresses.map((a) => toDraft(a));
-  renderAddresses();
-  renderWindows();
-  onChanged();
-  showToast(`Imported ${imported.length} place(s).`, 'success');
 }
 
 // ---------- Travel Windows ----------
@@ -299,12 +289,6 @@ function bindEvents() {
     renderAddresses();
   });
 
-  $('takeoutFileInput').addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file) importTakeout(file).catch(reportError);
-  });
-
   $('windowRows').addEventListener('click', (e) => {
     const dayBtn = e.target.closest('button[data-day]');
     if (dayBtn) {
@@ -391,6 +375,8 @@ function bindEvents() {
         avoidFerries: $('avoidFerries').checked,
         meetingBufferMinutes: Number($('meetingBufferMinutes').value) || 0,
         notificationsEnabled: $('notificationsEnabled').checked,
+        leaveReminderEnabled: $('leaveReminderEnabled').checked,
+        leaveReminderLeadMinutes: clampLeadMinutes($('leaveReminderLeadMinutes').value),
       });
       showToast('Preferences saved.', 'success');
       onChanged();
@@ -414,6 +400,8 @@ export async function initSettings(options) {
   $('avoidFerries').checked = settings.avoidFerries;
   $('meetingBufferMinutes').value = String(settings.meetingBufferMinutes);
   $('notificationsEnabled').checked = settings.notificationsEnabled;
+  $('leaveReminderEnabled').checked = settings.leaveReminderEnabled;
+  $('leaveReminderLeadMinutes').value = String(settings.leaveReminderLeadMinutes);
 
   bindEvents();
   renderAddresses();
