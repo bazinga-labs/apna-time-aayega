@@ -1,20 +1,12 @@
-Changes since v1.0.2
+Changes since v1.0.3
 
 New
-- Time-to-leave reminder: after any commute check, a notification fires shortly before the best departure time (10 minutes before by default). It re-checks traffic first and says "leave in N min", or tells you if the best time moved. Turn it on or off, and set the lead time (0-60 minutes), in Preferences. It needs desktop notifications on.
-- Open in Google Maps: each travel window in the popup has a button that opens live driving directions from its origin to its destination. It works without an API key.
-- Share this plugin: a button in the popup opens a panel with the Chrome Web Store link, which you can copy or send over WhatsApp or email.
-
-Improved
-- Compact popup: each travel window is now three lines. The first line has the route and schedule (Home -> Office, Weekdays, 9:00 AM-10:30 AM), the second has Check Commute and Open in Google Maps, and the third has the latest result. The button was renamed from "Check My Commute" to "Check Commute".
-- Missing API key is now obvious: the toolbar badge shows a red "KEY", and the popup shows a red banner with an "Add key" button. Check Commute is disabled until a key is saved. The badge clears as soon as you save a key.
-
-Removed
-- "Import Takeout file" in the Address Book. Addresses you already imported are kept. Add new ones with the address search.
-
-Privacy
-- The Privacy Policy now covers the new buttons. Share only opens WhatsApp or your email app with the public store link. Open in Google Maps sends that window's addresses to Google when you click it. The reminder's traffic re-check uses your Google Maps API key, like any other check.
+- After Chrome installs a newer version, the popup and the dashboard show these notes until you click Got it. Got it on one page hides the banner on the other.
+- If desktop notifications are on, you also get one desktop notification. Clicking it opens the dashboard.
+- A same-version reload, a first install, and a Chrome browser update do not show the notice.
+- The dashboard has a collapsed Share this plugin section. Expand all and Collapse all include it. You can copy the Chrome Web Store link, edit and copy the message, and send it with WhatsApp or Email. Nothing about your commute is included.
 
 Developer tooling (not part of the extension)
-- Optional .test.env file (template: .test.env.example) that loads your API key, addresses, travel windows and preferences into a dev browser. Check it with "npm run env:check".
-- ./run_tests.sh now opens your real Chrome by default (use --setup once to load the extension); ./run_tests.sh --incognito keeps the incognito Chromium run.
+- Tests check version bumps, same-version reloads, first installs, Chrome browser updates, and that the banner omits this section.
+- End-to-end tests cover the dashboard share card and dismissing the update banner from either page.
+- The release script includes the notes in the Web Store package so the installed extension can show them.

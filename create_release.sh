@@ -11,6 +11,10 @@
 #   patch|minor|major|X.Y.Z   How to bump the version (default: patch).
 #
 # Options:
+#   --PR n[,n...]    Required. Draft release_notes.txt from these pull requests
+#                    with Grok, show the notes, and ask before continuing.
+#                    Commas and spaces are both fine:
+#                      ./create_release.sh --PR 1, 3,8,9,11
 #   --no-publish     Bump the version and build dist/ only; do not touch the Web Store
 #                    or GitHub (implies --no-git).
 #   --no-submit      Upload the new package as a draft; do not submit it for review.
@@ -34,9 +38,12 @@
 #      opens a PR, squash-merges it into the default branch, and pulls.
 #   7. Creates an annotated tag v<version> whose message is release_notes.txt and pushes it.
 #
-# Before a release, write what changed in release_notes.txt (repo root). It is required,
-# and it must differ from the notes of the previous tag. Git steps need the GitHub CLI
-# (gh) to be logged in, and you must be on the default branch (main).
+# A release requires --PR. The script drafts release_notes.txt, prints it, and
+# asks whether to continue (default: no). It asks again before publishing to the
+# Chrome Web Store (default: no). The notes must differ from the previous tag.
+# Git steps need the GitHub CLI (gh) to be logged in. If you are not on the
+# default branch (main), the script offers to stash local changes and switch
+# to it (default: no).
 #
 # Publishing needs Chrome Web Store API credentials in the environment (or in a
 # git-ignored .release.env file next to this script):
@@ -44,6 +51,10 @@
 #   CWS_CLIENT_SECRET   OAuth client secret
 #   CWS_REFRESH_TOKEN   OAuth refresh token (scope https://www.googleapis.com/auth/chromewebstore)
 # Setup guide: https://developer.chrome.com/docs/webstore/using-api
+#
+# --PR drafts the notes with Grok through the Cursor API. Same file:
+#   CURSOR_API_KEY      user API key (https://cursor.com/dashboard/api)
+#   CURSOR_MODEL        optional model id (default: grok-4.7)
 #
 # Env: EXTENSION_ID overrides the extension to publish to.
 
@@ -56,11 +67,118 @@ EXTENSION_ID="${EXTENSION_ID:-lfcghbipgldelgpiacbiaaocekjddpof}"
 NAME="apna-time-aayega"
 DIST="$ROOT/dist"
 DEV_HOST="http://127.0.0.1:8765/*"
+NOTES_FILE="$ROOT/release_notes.txt"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+
+# Ask a yes/no question on the terminal. Empty answer, "no", and EOF mean no.
+# Returns 0 for yes.
+confirm() {
+  local answer
+  printf '%s [yes/no] (default: no) ' "$1"
+  if ! IFS= read -r answer; then
+    answer=""
+  fi
+  case "$answer" in
+    y|Y|yes|YES) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Fetch the named pull requests and ask Grok to write release_notes.txt.
+# Numbers are a comma-separated list; blanks are ignored.
+draft_release_notes() {
+  local -a nums=()
+  local -a parts=()
+  local n seen=" " bundle prev out
+  IFS=, read -ra parts <<< "${1//[[:space:]]/}"
+  for n in "${parts[@]}"; do
+    [ -n "$n" ] || continue
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] || die "not a pull request number: $n"
+    case "$seen" in
+      *" $n "*) continue ;;
+    esac
+    seen+="$n "
+    nums+=("$n")
+  done
+  [ "${#nums[@]}" -gt 0 ] || die "--PR needs at least one pull request number."
+
+  command -v gh   >/dev/null 2>&1 || die "the GitHub CLI (gh) is required to read pull requests."
+  command -v node >/dev/null 2>&1 || die "node is required to draft release notes."
+  command -v npm  >/dev/null 2>&1 || die "npm is required to draft release notes."
+  [ -n "${CURSOR_API_KEY:-}" ] || die "CURSOR_API_KEY is not set.
+       Add it to .release.env (https://cursor.com/dashboard/api)."
+  gh auth status >/dev/null 2>&1 || die "gh is not logged in (run: gh auth login)."
+
+  bundle="$(mktemp -d)"
+  prev="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+  printf '%s\n' "$prev" > "$bundle/since"
+  printf '%s\n' "$(IFS=,; echo "${nums[*]}")" > "$bundle/order"
+
+  for n in "${nums[@]}"; do
+    log "Reading pull request #$n"
+    gh pr view "$n" --json number,title,body,url,files,commits > "$bundle/$n.json" \
+      || die "could not read pull request #$n"
+    gh pr diff "$n" > "$bundle/$n.diff" \
+      || die "could not read the diff for pull request #$n"
+  done
+
+  if [ ! -d "$ROOT/node_modules/@cursor/sdk" ]; then
+    log "Installing @cursor/sdk (used to call the Cursor API)"
+    npm install --no-save --no-package-lock --no-fund --no-audit @cursor/sdk \
+      || die "could not install @cursor/sdk"
+  fi
+
+  log "Drafting release notes with Grok"
+  out="$(mktemp)"
+  if ! CURSOR_API_KEY="$CURSOR_API_KEY" CURSOR_MODEL="${CURSOR_MODEL:-grok-4.7}" \
+      node "$ROOT/dev/releaseNotes.mjs" "$bundle" > "$out"; then
+    rm -rf "$bundle" "$out"
+    die "could not draft release notes"
+  fi
+  if ! grep -q '[^[:space:]]' "$out"; then
+    rm -rf "$bundle" "$out"
+    die "Grok returned empty release notes"
+  fi
+  mv "$out" "$NOTES_FILE"
+  rm -rf "$bundle"
+}
+
+# A release is made from the default branch. Offer to stash a dirty tree and
+# switch there. Declining stops the release.
+offer_switch_to_main() {
+  command -v git >/dev/null 2>&1 || die "git is required."
+  git rev-parse --git-dir >/dev/null 2>&1 || die "not a git repository."
+  git fetch --quiet origin || die "could not fetch from origin."
+  BASE_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||')"
+  [ -n "$BASE_BRANCH" ] || BASE_BRANCH="main"
+  local current
+  current="$(git rev-parse --abbrev-ref HEAD)"
+  [ "$current" = "$BASE_BRANCH" ] && return 0
+
+  local prompt="Switch from $current to $BASE_BRANCH?"
+  if [ -n "$(git status --porcelain)" ]; then
+    prompt="Stash local changes and switch from $current to $BASE_BRANCH?"
+  fi
+  if ! confirm "$prompt"; then
+    die "releases must be made from $BASE_BRANCH (you are on $current)."
+  fi
+  if [ -n "$(git status --porcelain)" ]; then
+    git stash push -u -m "create_release.sh: before switching to $BASE_BRANCH" \
+      || die "could not stash local changes."
+    log "Stashed local changes (restore later with: git stash pop)"
+  fi
+  if git show-ref --verify --quiet "refs/heads/$BASE_BRANCH"; then
+    git checkout "$BASE_BRANCH" || die "could not switch to $BASE_BRANCH."
+  else
+    git checkout -t "origin/$BASE_BRANCH" || die "could not switch to $BASE_BRANCH."
+  fi
+  log "Switched to $BASE_BRANCH"
+  git pull --ff-only origin "$BASE_BRANCH" || die "could not fast-forward $BASE_BRANCH."
+}
 
 # ---- arguments ---------------------------------------------------------------------
 BUMP="patch"
@@ -70,22 +188,56 @@ RUN_TESTS=1
 GIT=1
 COMMIT_ALL=0
 BUMP_SET=0
+PR_RAW=""
 
-for arg in "$@"; do
-  case "$arg" in
+# A --PR value, or a following shell word that is only pull-request numbers.
+pr_token() { [[ "$1" =~ ^[0-9]+(,[0-9]+)*,?$ ]]; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
     -h|--help)    usage; exit 0 ;;
-    --no-publish) PUBLISH=0 ;;
-    --no-submit)  SUBMIT=0 ;;
-    --skip-tests) RUN_TESTS=0 ;;
-    --no-git)     GIT=0 ;;
-    --all)        COMMIT_ALL=1 ;;
-    patch|minor|major) BUMP="$arg"; BUMP_SET=1 ;;
-    [0-9]*.[0-9]*.[0-9]*) BUMP="$arg"; BUMP_SET=1 ;;
-    *) die "unknown argument: $arg (try --help)" ;;
+    --no-publish) PUBLISH=0; shift ;;
+    --no-submit)  SUBMIT=0; shift ;;
+    --skip-tests) RUN_TESTS=0; shift ;;
+    --no-git)     GIT=0; shift ;;
+    --all)        COMMIT_ALL=1; shift ;;
+    --PR|--pr)
+      shift
+      [ $# -gt 0 ] || die "--PR needs pull request numbers, e.g. --PR 1,3,8"
+      while [ $# -gt 0 ] && pr_token "$1"; do
+        PR_RAW="${PR_RAW:+$PR_RAW,}$1"
+        shift
+      done
+      ;;
+    --PR=*|--pr=*)
+      PR_RAW="${PR_RAW:+$PR_RAW,}${1#*=}"
+      shift
+      ;;
+    patch|minor|major) BUMP="$1"; BUMP_SET=1; shift ;;
+    [0-9]*.[0-9]*.[0-9]*) BUMP="$1"; BUMP_SET=1; shift ;;
+    *) die "unknown argument: $1 (try --help)" ;;
   esac
 done
 [ "$BUMP_SET" -eq 1 ] || BUMP="patch"
 [ "$PUBLISH" -eq 1 ] || GIT=0
+
+# shellcheck disable=SC1091
+[ -f "$ROOT/.release.env" ] && . "$ROOT/.release.env"
+
+[ -n "$PR_RAW" ] || die "a release needs --PR, for example: ./create_release.sh --PR 1,3,8"
+
+if [ "$GIT" -eq 1 ]; then
+  offer_switch_to_main
+fi
+
+draft_release_notes "$PR_RAW"
+printf '\n%s\n' '-------- release_notes.txt --------'
+cat "$NOTES_FILE"
+printf '%s\n\n' '----------------------------------'
+if ! confirm "Continue the release with these notes?"; then
+  log "Stopped. release_notes.txt was left in place."
+  exit 0
+fi
 
 # ---- prerequisites -----------------------------------------------------------------
 for tool in node tar zip; do
@@ -94,8 +246,6 @@ done
 
 if [ "$PUBLISH" -eq 1 ]; then
   command -v curl >/dev/null 2>&1 || die "curl is required to publish."
-  # shellcheck disable=SC1091
-  [ -f "$ROOT/.release.env" ] && . "$ROOT/.release.env"
   missing=()
   for v in CWS_CLIENT_ID CWS_CLIENT_SECRET CWS_REFRESH_TOKEN; do
     [ -n "${!v:-}" ] || missing+=("$v")
@@ -106,7 +256,6 @@ if [ "$PUBLISH" -eq 1 ]; then
   fi
 fi
 
-NOTES_FILE="$ROOT/release_notes.txt"
 BASE_BRANCH=""
 if [ "$GIT" -eq 1 ]; then
   command -v git >/dev/null 2>&1 || die "git is required."
@@ -250,6 +399,16 @@ if [ "$PUBLISH" -eq 0 ]; then
   UPLOADED=1  # keep the bump; the user asked for a local build only
   log "Skipping publish (--no-publish). Built:"
   ls -lh "$TARBALL" "$ZIPFILE"
+  exit 0
+fi
+
+PUBLISH_Q="Publish $NAME $NEW_VERSION to the Chrome Web Store?"
+[ "$SUBMIT" -eq 1 ] || PUBLISH_Q="Upload $NAME $NEW_VERSION to the Chrome Web Store as a draft?"
+if ! confirm "$PUBLISH_Q"; then
+  log "Not publishing. Version bump rolled back to $OLD_VERSION."
+  cp "$BACKUP/manifest.json" manifest.json
+  cp "$BACKUP/package.json" package.json
+  rm -f "$TARBALL" "$ZIPFILE"
   exit 0
 fi
 
