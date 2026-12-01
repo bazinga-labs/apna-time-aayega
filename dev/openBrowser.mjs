@@ -2,8 +2,8 @@
 /**
  * Opens the extension dashboard in your real Chrome (not Playwright's Chromium).
  *
- * Usage:  ./run_tests.sh --browser           open the dashboard
- *         ./run_tests.sh --browser --setup   first: open chrome://extensions to load the extension
+ * Usage:  ./run_tests.sh           open the dashboard
+ *         ./run_tests.sh --setup   first: open chrome://extensions to load the extension
  *
  * Why not the OS default browser: macOS cannot open chrome-extension:// URLs through its
  * default-browser setting (a picker such as Choosy only handles http/https). So this opens
@@ -85,7 +85,7 @@ async function main() {
 
   console.log(`Opened ${app} on the dashboard (extension ID ${extId}).`);
   console.log(settings ? 'Settings from .test.env will be loaded once.' : 'No .test.env settings loaded.');
-  console.log('If the page says ERR_BLOCKED_BY_CLIENT, the extension is not loaded in that Chrome. Run: ./run_tests.sh --browser --setup');
+  console.log('If the page says ERR_BLOCKED_BY_CLIENT, the extension is not loaded in that Chrome. Run: ./run_tests.sh --setup');
   console.log('Edit files under src/ and the dashboard reloads. Press Ctrl+C to stop the watcher.');
 }
 

@@ -2,7 +2,7 @@
  * Dev-only live reload for extension pages.
  *
  * Inert unless the page is opened with ?devReload. When enabled it polls the
- * local watcher (`node dev/watch.mjs`) and also lets `./run_tests.sh --browser` hand over
+ * local watcher (`node dev/watch.mjs`) and also lets `./run_tests.sh` hand over
  * settings from .test.env (see seedFromWatcher). It polls and:
  *  - reloads the page when only UI files change;
  *  - asks the background worker to reload the whole extension when background,

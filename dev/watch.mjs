@@ -73,7 +73,7 @@ async function refresh() {
 
 const timer = setInterval(refresh, POLL_MS);
 
-// One-time hand-over of .test.env settings (used by ./run_tests.sh --browser). Only answers
+// One-time hand-over of .test.env settings (used by ./run_tests.sh). Only answers
 // when DEV_SEED_TOKEN is set, the request carries that token, and it has not been used yet.
 let seedToken = process.env.DEV_SEED_TOKEN || null;
 

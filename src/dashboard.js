@@ -67,7 +67,7 @@ async function runAnalysisNow() {
 analyzeNowBtn.addEventListener('click', runAnalysisNow);
 
 async function init() {
-  // Dev only (./run_tests.sh --browser): save .test.env settings, then reload without the token.
+  // Dev only (./run_tests.sh): save .test.env settings, then reload without the token.
   if (await seedFromWatcher()) {
     location.replace(`${location.pathname}${location.search}`);
     return;

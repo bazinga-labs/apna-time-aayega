@@ -1,32 +1,37 @@
 #!/usr/bin/env bash
 #
-# run_tests.sh - install what's needed, then open an incognito browser window with
-# this extension loaded, so you can check a change by eye.
+# run_tests.sh - open this extension in a browser so you can check a change by eye.
 #
-# Usage:  ./run_tests.sh             incognito Chromium window (Playwright's build)
-#         ./run_tests.sh --browser   your real Chrome, normal window (see dev/openBrowser.mjs)
-#         ./run_tests.sh --browser --setup   same, after guiding the one-time "Load unpacked"
+# Usage:  ./run_tests.sh                       your real Chrome, normal window (default)
+#         ./run_tests.sh --setup               same, after guiding the one-time "Load unpacked"
+#         ./run_tests.sh --incognito           incognito Chromium window (Playwright's build)
 #
-# Steps:
-#   1. Make sure Node.js 18+ is installed (installs it with Homebrew if missing).
-#   2. Install the Playwright dependency in e2e/ and download its Chromium.
-#   3. Launch Chromium in incognito mode with the extension loaded and allowed in incognito
-#      (a temporary copy with "incognito": "split"; see dev/incognito.mjs for why).
+# Default mode (dev/openBrowser.mjs):
+#   Needs only Node.js 18+ (installed with Homebrew if missing). Opens the dashboard in
+#   Google Chrome, which must have this folder loaded once via "Load unpacked" (--setup guides it).
+#   Branded Chrome 137+ cannot be told to load extensions from the command line.
 #
-# Why Playwright's Chromium and not Google Chrome: Chrome 137+ ignores --load-extension.
+# --incognito mode (dev/incognito.mjs):
+#   Also installs the Playwright dependency in e2e/ and its Chromium, then launches Chromium
+#   in incognito with the extension loaded and allowed in incognito (a temporary copy with
+#   "incognito": "split"; see dev/incognito.mjs for why).
+#
 # Settings from .test.env (see .test.env.example) are loaded in both modes; DEV_SEED=0 skips them.
-# Env: CHECK_BROWSER_PAGE=src/popup.html  open a different extension page (incognito mode).
-#      BROWSER_APP="Google Chrome"        app used by --browser.
+# Env: BROWSER_APP="Google Chrome"        app opened by the default mode.
+#      CHECK_BROWSER_PAGE=src/popup.html  open a different extension page (--incognito).
+#
+# (--browser is still accepted and means the default mode.)
 
 set -euo pipefail
 
-MODE=incognito
+MODE=browser
 SETUP=
 for arg in "$@"; do
   case "$arg" in
     --browser) MODE=browser ;;
+    --incognito) MODE=incognito ;;
     --setup) SETUP=--setup ;;
-    -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown option: %s (try --help)\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -61,7 +66,7 @@ else
 fi
 command -v npm >/dev/null 2>&1 || die "npm is missing. Reinstall Node.js."
 
-# --browser needs only Node: it opens your installed Chrome.
+# The default mode needs only Node: it opens your installed Chrome.
 if [ "$MODE" = browser ]; then
   log "Opening the dashboard in your browser"
   exec node dev/openBrowser.mjs $SETUP

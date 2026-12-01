@@ -3,7 +3,7 @@
  * Opens an incognito window in Playwright's Chromium with the unpacked extension loaded
  * and enabled for incognito, then shows the dashboard there.
  *
- * Normally run through ./run_tests.sh (which installs the prerequisites first).
+ * Normally run through ./run_tests.sh --incognito (which installs the prerequisites first).
  *
  * How it works:
  *  0. Copies the extension to a temp folder and sets "incognito": "split" in the COPY only.
@@ -41,14 +41,14 @@ const PAGE = process.env.CHECK_BROWSER_PAGE || 'src/dashboard.html';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 if (!existsSync(PLAYWRIGHT_ENTRY)) {
-  console.error('Playwright is not installed. Run ./run_tests.sh, which installs it.');
+  console.error('Playwright is not installed. Run ./run_tests.sh --incognito, which installs it.');
   process.exit(1);
 }
 const { chromium } = await import(pathToFileURL(PLAYWRIGHT_ENTRY).href);
 
 const exe = chromium.executablePath();
 if (!existsSync(exe)) {
-  console.error(`Chromium not found at ${exe}. Run ./run_tests.sh, which installs it.`);
+  console.error(`Chromium not found at ${exe}. Run ./run_tests.sh --incognito, which installs it.`);
   process.exit(1);
 }
 

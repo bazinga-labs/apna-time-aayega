@@ -12,7 +12,8 @@
     "test:e2e": "E2E_HEADLESS=1 npm --prefix e2e test",
     "test:e2e:headed": "npm --prefix e2e test",
     "screenshot": "node dev/screenshot.mjs",
-    "browser:incognito": "./run_tests.sh",
+    "browser:incognito": "./run_tests.sh --incognito",
+    "browser": "./run_tests.sh",
     "check": "npm test && npm run test:e2e"
   }
 }
