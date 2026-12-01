@@ -21,6 +21,8 @@ TRAFFIC_MODEL=TRAFFIC_AWARE
 MEETING_BUFFER_MINUTES=10
 AVOID_TOLLS=true
 NOTIFICATIONS_ENABLED=no
+LEAVE_REMINDER_ENABLED=false
+LEAVE_REMINDER_LEAD_MINUTES=15
 BUSY_TIMES=Standup@09:00-09:30; Review@14:00-15:00
 `;
 
@@ -51,6 +53,8 @@ test('buildSettings maps every supported key into extension settings', () => {
   assert.equal(s.avoidTolls, true);
   assert.equal(s.avoidHighways, false);
   assert.equal(s.notificationsEnabled, false);
+  assert.equal(s.leaveReminderEnabled, false);
+  assert.equal(s.leaveReminderLeadMinutes, 15);
   assert.deepEqual(s.manualEvents.map((e) => [e.summary, e.startHHMM, e.endHHMM]), [
     ['Standup', '09:00', '09:30'],
     ['Review', '14:00', '15:00'],

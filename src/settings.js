@@ -8,6 +8,7 @@ import { getSettings, saveSettings } from './lib/storage.js';
 import { attachAddressAutocomplete } from './lib/autocomplete.js';
 import { mergeSavedAddresses, parseImportedSavedPlaces } from './lib/savedPlaces.js';
 import { windowLabel } from './lib/predictor.js';
+import { clampLeadMinutes } from './lib/reminder.js';
 
 // Day numbers follow Date.getDay(): Sunday is 0.
 const DAY_BUTTONS = [
@@ -391,6 +392,8 @@ function bindEvents() {
         avoidFerries: $('avoidFerries').checked,
         meetingBufferMinutes: Number($('meetingBufferMinutes').value) || 0,
         notificationsEnabled: $('notificationsEnabled').checked,
+        leaveReminderEnabled: $('leaveReminderEnabled').checked,
+        leaveReminderLeadMinutes: clampLeadMinutes($('leaveReminderLeadMinutes').value),
       });
       showToast('Preferences saved.', 'success');
       onChanged();
@@ -414,6 +417,8 @@ export async function initSettings(options) {
   $('avoidFerries').checked = settings.avoidFerries;
   $('meetingBufferMinutes').value = String(settings.meetingBufferMinutes);
   $('notificationsEnabled').checked = settings.notificationsEnabled;
+  $('leaveReminderEnabled').checked = settings.leaveReminderEnabled;
+  $('leaveReminderLeadMinutes').value = String(settings.leaveReminderLeadMinutes);
 
   bindEvents();
   renderAddresses();

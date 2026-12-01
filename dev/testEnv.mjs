@@ -154,11 +154,18 @@ export function buildSettings(env) {
     else errors.push(`MEETING_BUFFER_MINUTES: expected a whole number from 0 to 60, got "${get('MEETING_BUFFER_MINUTES')}"`);
   }
 
+  if (get('LEAVE_REMINDER_LEAD_MINUTES')) {
+    const n = Number(get('LEAVE_REMINDER_LEAD_MINUTES'));
+    if (Number.isInteger(n) && n >= 0 && n <= 60) patch.leaveReminderLeadMinutes = n;
+    else errors.push(`LEAVE_REMINDER_LEAD_MINUTES: expected a whole number from 0 to 60, got "${get('LEAVE_REMINDER_LEAD_MINUTES')}"`);
+  }
+
   for (const [envKey, settingKey] of [
     ['AVOID_TOLLS', 'avoidTolls'],
     ['AVOID_HIGHWAYS', 'avoidHighways'],
     ['AVOID_FERRIES', 'avoidFerries'],
     ['NOTIFICATIONS_ENABLED', 'notificationsEnabled'],
+    ['LEAVE_REMINDER_ENABLED', 'leaveReminderEnabled'],
   ]) {
     if (!get(envKey)) continue;
     const parsed = toBool(get(envKey), envKey, errors);

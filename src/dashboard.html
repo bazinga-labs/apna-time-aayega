@@ -91,6 +91,11 @@
           </div>
           <div class="checkbox-row">
             <label><input type="checkbox" id="notificationsEnabled" /> Desktop notification at check time</label>
+            <label><input type="checkbox" id="leaveReminderEnabled" /> Remind me when it is time to leave</label>
+          </div>
+          <div class="form-group">
+            <label for="leaveReminderLeadMinutes">Remind me this many minutes before the best leave time</label>
+            <input id="leaveReminderLeadMinutes" type="number" min="0" max="60" />
           </div>
           <button type="button" id="savePreferencesBtn" class="btn btn-primary">Save preferences</button>
 

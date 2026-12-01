@@ -422,6 +422,48 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.close();
   });
 
+  test('an analysis schedules a time-to-leave reminder before the best slot, and settings can remove it', async () => {
+    await seed({ notificationsEnabled: true, leaveReminderEnabled: true, leaveReminderLeadMinutes: 10 });
+    const dash = await runAnalysisFromDashboard();
+    assert.deepEqual(dash.errors, []);
+    await dash.page.close();
+    const sw = await worker();
+    const best = (await storedAnalysis()).bestSlot;
+    const alarmTime = async () =>
+      sw.evaluate(async () => (await chrome.alarms.get('leave-reminder:win-morning'))?.scheduledTime ?? null);
+    await waitFor(async () => (await alarmTime()) !== null, 'the leave reminder alarm');
+    assert.equal(await alarmTime(), best.departTimeMs - 10 * 60_000);
+
+    // Turning the reminder off clears it.
+    await sw.evaluate(async () => {
+      const { commuteSettings } = await chrome.storage.local.get('commuteSettings');
+      await chrome.storage.local.set({ commuteSettings: { ...commuteSettings, leaveReminderEnabled: false } });
+    });
+    await waitFor(async () => (await alarmTime()) === null, 'the leave reminder alarm to be cleared');
+  });
+
+  test('when the reminder alarm fires it re-checks traffic and shows a notification', async () => {
+    await seed({ notificationsEnabled: true, leaveReminderEnabled: true, leaveReminderLeadMinutes: 10 });
+    const sw = await worker();
+    const departTimeMs = Date.now() + 5 * 60_000;
+    await sw.evaluate(async (departMs) => {
+      const analysis = {
+        windowId: 'win-morning',
+        windowName: 'Home → Office',
+        bestSlot: { label: '9:15 AM', departTimeMs: departMs, durationSeconds: 1500, arriveTimeMs: departMs + 1_500_000 },
+      };
+      await chrome.storage.local.set({ analysesByWindow: { 'win-morning': analysis } });
+      await chrome.notifications.clear('commute-leave-reminder:win-morning');
+      await chrome.alarms.create('leave-reminder:win-morning', { when: Date.now() + 1000 });
+    }, departTimeMs);
+    await waitFor(
+      async () =>
+        sw.evaluate(async () => 'commute-leave-reminder:win-morning' in (await chrome.notifications.getAll())),
+      'the leave reminder notification',
+      20000
+    );
+  });
+
   test('editing a travel window saves its new origin', async () => {
     await seed();
     const { page, errors } = await openPage('src/dashboard.html');

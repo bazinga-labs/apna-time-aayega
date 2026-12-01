@@ -35,7 +35,7 @@ The extension does not collect analytics, does not use advertising or tracking, 
 
 ## Notifications and alarms
 
-The extension sets local alarms and shows local desktop notifications with your best departure time. These are generated on your device and are not sent to any server.
+The extension sets local alarms and shows local desktop notifications with your best departure time, including a "time to leave" reminder shortly before it. The reminder re-checks traffic through the Routes API as described above. These are generated on your device and are not sent to any server.
 
 ## Children
 
