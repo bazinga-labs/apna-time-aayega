@@ -6,7 +6,7 @@ A Manifest V3 Chrome Extension that checks Google Maps **Routes API** traffic pr
 
 - **Traffic-Aware Window Scan**: Evaluates every 15-minute departure slot across each travel window using Google Maps Platform `computeRoutes` (`TRAFFIC_AWARE_OPTIMAL` + `departureTime`). It also reports the live "now" drive time.
 - **Travel Windows**: Each window sets days of the week, a start and end time, an origin and destination from your Address Book, and an enabled flag. Windows are named after their endpoints (for example, "Home → Office").
-- **Address Book + Places Autocomplete**: Each address is a compact `[Label] [Address]` row with **Places API (New)** autocomplete. A **Google Takeout GeoJSON** importer (`Saved Places.json` / `Labeled places.json`) is included, since `maps.google.com` has no public API for personal saved lists.
+- **Address Book + Places Autocomplete**: Each address is a compact `[Label] [Address]` row with **Places API (New)** autocomplete.
 - **Busy Times**: Add manual busy blocks under Preferences. Departures whose trip plus buffer overlaps a busy block are marked as conflicts.
 - **Daily Scheduler & Desktop Alert**: Uses `chrome.alarms` and `chrome.notifications` to run each enabled window at 30 minutes before it opens, and updates the extension badge with the best departure time.
 - **Time-to-Leave Reminder**: After any check, a second alarm fires a few minutes (default 10, set in Preferences) before that window's best departure time. It re-checks traffic first, then notifies "leave in N min", or says the best time moved if traffic changed. The latest check for each window decides its reminder. It needs desktop notifications on, Chrome running, and is skipped when the best time is less than a minute away or already past.

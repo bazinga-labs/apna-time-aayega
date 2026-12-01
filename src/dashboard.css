@@ -306,10 +306,6 @@ select {
   font-size: 11px;
 }
 
-.file-btn {
-  cursor: pointer;
-}
-
 /* ---- Settings tab: connections, address book, travel windows ---- */
 .muted { color: var(--muted); font-size: 13px; }
 

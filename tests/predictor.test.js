@@ -13,10 +13,6 @@ import {
   parseProtobufDurationSeconds,
 } from '../src/lib/routes.js';
 import { fetchPlaceAutocomplete } from '../src/lib/places.js';
-import {
-  mergeSavedAddresses,
-  parseImportedSavedPlaces,
-} from '../src/lib/savedPlaces.js';
 import { buildManualBusyEvents, findSlotConflicts } from '../src/lib/conflicts.js';
 import { evaluateCommuteWindow } from '../src/lib/predictor.js';
 
@@ -208,43 +204,6 @@ test('buildWaypoint prioritizes placeId over address and falls back cleanly', ()
     buildWaypoint({ address: '', placeId: '', latLng: { latitude: 37.4, longitude: -122.1 } }),
     { location: { latLng: { latitude: 37.4, longitude: -122.1 } } }
   );
-});
-
-test('parseImportedSavedPlaces imports Google Takeout GeoJSON and merges by label', () => {
-  const geojson = JSON.stringify({
-    type: 'FeatureCollection',
-    features: [
-      {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [-122.084, 37.422] },
-        properties: {
-          Title: 'Office',
-          Location: { Address: 'Office Park Way', 'Business Name': 'Office HQ' },
-        },
-      },
-      {
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [-122.1, 37.4] },
-        properties: {
-          Title: 'Home',
-          Location: { Address: 'Residential Rd' },
-        },
-      },
-    ],
-  });
-
-  const imported = parseImportedSavedPlaces(geojson);
-  assert.equal(imported.length, 2);
-  assert.equal(imported[0].label, 'Office');
-  assert.equal(imported[0].address, 'Office Park Way');
-  assert.deepEqual(imported[0].latLng, { latitude: 37.422, longitude: -122.084 });
-
-  const merged = mergeSavedAddresses(
-    [{ id: '1', label: 'Home', address: 'Old Address', placeId: '', latLng: null }],
-    imported
-  );
-  assert.equal(merged.length, 2);
-  assert.equal(merged.find((a) => a.label.toLowerCase() === 'home').address, 'Residential Rd');
 });
 
 test('fetchPlaceAutocomplete sends required Places API New headers and maps predictions', async () => {

@@ -6,7 +6,6 @@
 import { checkTimeFor, formatClockTime } from './lib/time.js';
 import { getSettings, saveSettings } from './lib/storage.js';
 import { attachAddressAutocomplete } from './lib/autocomplete.js';
-import { mergeSavedAddresses, parseImportedSavedPlaces } from './lib/savedPlaces.js';
 import { windowLabel } from './lib/predictor.js';
 import { clampLeadMinutes } from './lib/reminder.js';
 
@@ -138,16 +137,6 @@ async function removeAddress(draft) {
       ? `Removed ${draft.label}. Windows that used it need a new origin or destination.`
       : `Removed ${draft.label}.`
   );
-}
-
-async function importTakeout(file) {
-  const imported = parseImportedSavedPlaces(await file.text());
-  settings = await saveSettings({ savedAddresses: mergeSavedAddresses(savedAddresses(), imported) });
-  addressDrafts = settings.savedAddresses.map((a) => toDraft(a));
-  renderAddresses();
-  renderWindows();
-  onChanged();
-  showToast(`Imported ${imported.length} place(s).`, 'success');
 }
 
 // ---------- Travel Windows ----------
@@ -298,12 +287,6 @@ function bindEvents() {
       toDraft({ id: `addr-${Date.now()}`, label: '', address: '', placeId: '', latLng: null, source: 'manual' }, true)
     );
     renderAddresses();
-  });
-
-  $('takeoutFileInput').addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (file) importTakeout(file).catch(reportError);
   });
 
   $('windowRows').addEventListener('click', (e) => {
