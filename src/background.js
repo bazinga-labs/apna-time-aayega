@@ -21,7 +21,16 @@ import {
   isReminderStale,
   planLeaveReminder,
 } from './lib/reminder.js';
-import { LEGACY_STORAGE_KEYS, getState, saveWindowAnalysis, getSettings } from './lib/storage.js';
+import { REACH_ALARM, evaluateReachTrip } from './lib/reach.js';
+import {
+  LEGACY_STORAGE_KEYS,
+  REACH_PREFS_KEY,
+  getReachState,
+  getState,
+  saveReachAnalysis,
+  saveWindowAnalysis,
+  getSettings,
+} from './lib/storage.js';
 import {
   UPDATE_NOTICE_KEY,
   UPDATE_NOTIFICATION_ID,
@@ -80,6 +89,57 @@ async function handleLeaveReminder(windowId) {
   if (!content) return;
 
   await chrome.notifications.create(`${REMINDER_NOTIFICATION_PREFIX}${windowId}`, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title: content.title,
+    message: content.message,
+    priority: 2,
+  });
+}
+
+const REACH_NOTIFICATION_ID = `${REMINDER_NOTIFICATION_PREFIX}reach`;
+
+/**
+ * Keeps the popup's "Remind when to leave" alarm in step with the latest reach check and the
+ * checkbox. Returns the planned reminder time, or null when none is set.
+ */
+export async function syncReachReminder() {
+  const [{ prefs, analysis }, settings] = await Promise.all([getReachState(), getSettings()]);
+  const plan =
+    prefs.remind && settings.notificationsEnabled
+      ? planLeaveReminder({ analysis, leadMinutes: settings.leaveReminderLeadMinutes })
+      : null;
+  if (plan) await chrome.alarms.create(REACH_ALARM, { when: plan.when });
+  else await chrome.alarms.clear(REACH_ALARM);
+  return plan?.when ?? null;
+}
+
+export async function runReachCheck(trip) {
+  const settings = await getSettings();
+  const analysis = await evaluateReachTrip({ settings, trip, now: new Date() });
+  await saveReachAnalysis(analysis);
+  const reminderAt = await syncReachReminder();
+  return { analysis, reminderAt };
+}
+
+/**
+ * Fires shortly before the reach trip's departure: re-checks traffic for the same trip, then notifies.
+ */
+async function handleReachReminder() {
+  const [{ prefs, analysis: planned }, settings] = await Promise.all([getReachState(), getSettings()]);
+  if (!prefs.remind || !settings.notificationsEnabled || !planned?.trip) return;
+  if (isReminderStale({ planned })) return;
+
+  const fresh = await evaluateReachTrip({ settings, trip: planned.trip, now: new Date() }).catch(() => null);
+  if (fresh) await saveReachAnalysis(fresh);
+  const content = buildReminderNotification({
+    windowName: `${planned.windowName} by ${planned.arriveByLabel}`,
+    planned,
+    fresh,
+  });
+  if (!content) return;
+
+  await chrome.notifications.create(REACH_NOTIFICATION_ID, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL('icons/icon128.png'),
     title: content.title,
@@ -275,9 +335,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
     syncKeyBadge().catch(console.error);
     syncLeaveReminders().catch(console.error);
   }
+  if (area === 'local' && (changes.commuteSettings || changes[REACH_PREFS_KEY])) {
+    syncReachReminder().catch(console.error);
+  }
 });
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === REACH_ALARM) {
+    try {
+      await handleReachReminder();
+    } catch (err) {
+      console.error('Reach reminder failed:', err);
+    }
+    return;
+  }
   if (alarm.name.startsWith(REMINDER_ALARM_PREFIX)) {
     try {
       await handleLeaveReminder(alarm.name.slice(REMINDER_ALARM_PREFIX.length));
@@ -318,6 +389,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           notify: Boolean(message.notify),
         });
         sendResponse({ ok: true, analysis });
+        break;
+      }
+      case 'RUN_REACH': {
+        sendResponse({ ok: true, ...(await runReachCheck(message.trip)) });
         break;
       }
       case 'RESCHEDULE_ALARM': {

@@ -8,7 +8,11 @@ const STORAGE_KEYS = {
   SETTINGS: 'commuteSettings',
   LATEST_ANALYSIS: 'latestAnalysis',
   ANALYSES_BY_WINDOW: 'analysesByWindow',
+  REACH_PREFS: 'reachPrefs',
+  REACH_ANALYSIS: 'reachAnalysis',
 };
+
+export const REACH_PREFS_KEY = STORAGE_KEYS.REACH_PREFS;
 
 // Keys written by earlier versions that nothing reads any more.
 export const LEGACY_STORAGE_KEYS = ['trafficHistory'];
@@ -125,6 +129,38 @@ export async function getState() {
     latestAnalysis: res[STORAGE_KEYS.LATEST_ANALYSIS] || null,
     analysesByWindow: res[STORAGE_KEYS.ANALYSES_BY_WINDOW] || {},
   };
+}
+
+export function normalizeReachPrefs(raw = {}) {
+  const input = raw || {};
+  return {
+    destination: input.destination === 'home' ? 'home' : 'work',
+    // 'current' location, or 'address': the other end of the commute.
+    source: input.source === 'current' ? 'current' : 'address',
+    remind: input.remind === true,
+    // "HH:MM", most recent first.
+    recentTimes: Array.isArray(input.recentTimes) ? input.recentTimes.filter((t) => typeof t === 'string') : [],
+  };
+}
+
+/** The popup's "Reach ... by" form values and the latest reach check, if any. */
+export async function getReachState() {
+  const res = await chrome.storage.local.get([STORAGE_KEYS.REACH_PREFS, STORAGE_KEYS.REACH_ANALYSIS]);
+  return {
+    prefs: normalizeReachPrefs(res[STORAGE_KEYS.REACH_PREFS]),
+    analysis: res[STORAGE_KEYS.REACH_ANALYSIS] || null,
+  };
+}
+
+export async function saveReachPrefs(partial) {
+  const { prefs } = await getReachState();
+  const next = normalizeReachPrefs({ ...prefs, ...partial });
+  await chrome.storage.local.set({ [STORAGE_KEYS.REACH_PREFS]: next });
+  return next;
+}
+
+export async function saveReachAnalysis(analysis) {
+  await chrome.storage.local.set({ [STORAGE_KEYS.REACH_ANALYSIS]: analysis });
 }
 
 export async function saveWindowAnalysis(windowId, analysis) {
