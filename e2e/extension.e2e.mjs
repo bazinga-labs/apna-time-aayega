@@ -36,7 +36,8 @@ const BASE_SETTINGS = {
   notificationsEnabled: false,
 };
 
-const mock = { routeRequests: [], placesRequests: [] };
+// fixedDurationSeconds, when set, answers every route request with that drive time.
+const mock = { routeRequests: [], placesRequests: [], fixedDurationSeconds: null };
 
 const PLACE_SUGGESTIONS = [
   { placeId: 'ChIJmock1', main: '1 Main St', secondary: 'Pleasanton, CA, USA' },
@@ -78,7 +79,9 @@ function startRoutesMock(certDir) {
         mock.routeRequests.push(body);
         // Duration grows 20 s per minute after 08:30, so 08:30 is the fastest slot.
         let duration = 1500;
-        if (body.departureTime) {
+        if (mock.fixedDurationSeconds) {
+          duration = mock.fixedDurationSeconds;
+        } else if (body.departureTime) {
           const d = new Date(body.departureTime);
           const minutesFrom0830 = d.getHours() * 60 + d.getMinutes() - (8 * 60 + 30);
           duration = 1200 + Math.max(0, minutesFrom0830) * 20;
@@ -333,6 +336,169 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.close();
   });
 
+  /** "HH:MM" two hours after the next quarter hour, or null when that is tomorrow. */
+  function arrivalTwoHoursOut() {
+    const d = new Date();
+    d.setSeconds(0, 0);
+    d.setMinutes(Math.floor(d.getMinutes() / 15) * 15 + 15 + 120);
+    if (d.getDate() !== new Date().getDate()) return null;
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  async function reachPrefs() {
+    const sw = await worker();
+    return sw.evaluate(async () => (await chrome.storage.local.get('reachPrefs')).reachPrefs);
+  }
+
+  test('reach-by: suggestions every 15 minutes, Check finds a leave time, and the time is remembered', async (t) => {
+    const arriveBy = arrivalTwoHoursOut();
+    if (!arriveBy) return t.skip('too late in the day for an arrival two hours out');
+    await seed();
+    mock.fixedDurationSeconds = 1500;
+    try {
+      const { page, errors } = await openPage('src/popup.html');
+      await page.waitForSelector('#reachCheckBtn:not([disabled])');
+      assert.equal(await page.inputValue('#reachDest'), 'work');
+      const sources = () => page.locator('#reachSource option').allTextContents();
+      assert.deepEqual(await sources(), ['Current Location', 'Home']);
+
+      await page.click('#reachTime');
+      const items = page.locator('#reachTimeList .autocomplete-item');
+      await items.first().waitFor();
+      const first = await items.evaluateAll((els) => els.slice(0, 3).map((el) => el.dataset.hhmm));
+      const mins = first.map((hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)));
+      assert.deepEqual([mins[1] - mins[0], mins[2] - mins[1]], [15, 15], `suggestions: ${first}`);
+      assert.equal(mins[0] % 15, 0);
+
+      // The open list must not be clipped by the popup.
+      const lastVisible = items.nth(2);
+      const box = await lastVisible.boundingBox();
+      const topHhmm = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest('.autocomplete-item')?.dataset.hhmm ?? null,
+        [box.x + box.width / 2, box.y + box.height / 2]
+      );
+      assert.equal(topHhmm, first[2]);
+
+      const [h, m] = arriveBy.split(':').map(Number);
+      await page.fill('#reachTime', String(h % 12 || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' am' : ' pm'));
+      await page.locator(`#reachTimeList .autocomplete-item[data-hhmm="${arriveBy}"]`).click();
+      mock.routeRequests.length = 0;
+      await page.click('#reachCheckBtn');
+      await page.waitForFunction(() => /Leave by/.test(document.getElementById('reachResult').textContent), null, {
+        timeout: 30000,
+      });
+      // 25 min drive: the quarter hour 30 min before arrival is the latest that is on time.
+      assert.match(await page.textContent('#reachResult'), /Leave by \d{1,2}:\d{2}\s[AP]M: 25 min drive, arrive ~/);
+      assert.ok(mock.routeRequests.length >= 2, `route calls: ${mock.routeRequests.length}`);
+      assert.deepEqual(mock.routeRequests[0].origin, { address: BASE_SETTINGS.savedAddresses[0].address });
+      assert.deepEqual(mock.routeRequests[0].destination, { address: BASE_SETTINGS.savedAddresses[1].address });
+      assert.deepEqual((await reachPrefs()).recentTimes, [arriveBy]);
+      await page.close();
+
+      const again = await openPage('src/popup.html');
+      await again.page.waitForSelector('#reachCheckBtn:not([disabled])');
+      assert.match(await again.page.textContent('#reachResult'), /Leave by/, 'the last result shows again');
+      assert.match(await again.page.inputValue('#reachTime'), /^\d{1,2}:\d{2}\s[AP]M$/, 'the last time is filled in');
+      await again.page.fill('#reachTime', '');
+      const recent = again.page.locator('#reachTimeList .autocomplete-item').first();
+      await recent.waitFor();
+      assert.equal(await recent.getAttribute('data-hhmm'), arriveBy);
+      assert.match(await recent.textContent(), /Recent/);
+
+      await again.page.selectOption('#reachDest', 'home');
+      assert.deepEqual(await again.page.locator('#reachSource option').allTextContents(), ['Current Location', 'Office']);
+      assert.equal((await reachPrefs()).destination, 'home');
+      assert.equal(await again.page.locator('#reachResult').isVisible(), false, 'changing the trip hides the old result');
+      assert.deepEqual([...errors, ...again.errors], [], 'script errors in popup');
+      await again.page.close();
+    } finally {
+      mock.fixedDurationSeconds = null;
+    }
+  });
+
+  test('reach-by: Remind when to leave schedules an alarm before the leave time and unticking clears it', async (t) => {
+    const arriveBy = arrivalTwoHoursOut();
+    if (!arriveBy) return t.skip('too late in the day for an arrival two hours out');
+    await seed({ notificationsEnabled: true, leaveReminderLeadMinutes: 10 });
+    mock.fixedDurationSeconds = 1500;
+    try {
+      const sw = await worker();
+      const { page, errors } = await openPage('src/popup.html');
+      await page.waitForSelector('#reachCheckBtn:not([disabled])');
+      await page.check('#reachRemind');
+      await page.fill('#reachTime', arriveBy);
+      await page.press('#reachTime', 'Escape');
+      await page.click('#reachCheckBtn');
+      await page.waitForFunction(() => /Reminder at/.test(document.getElementById('reachResult').textContent), null, {
+        timeout: 30000,
+      });
+      const best = await sw.evaluate(async () => (await chrome.storage.local.get('reachAnalysis')).reachAnalysis.bestSlot);
+      const alarmTime = () => sw.evaluate(async () => (await chrome.alarms.get('reach-reminder'))?.scheduledTime ?? null);
+      assert.equal(await alarmTime(), best.departTimeMs - 10 * 60_000);
+
+      await page.uncheck('#reachRemind');
+      await waitFor(async () => (await alarmTime()) === null, 'the reach reminder to be cleared');
+      assert.doesNotMatch(await page.textContent('#reachResult'), /Reminder/);
+      assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
+      await page.close();
+    } finally {
+      mock.fixedDurationSeconds = null;
+    }
+  });
+
+  test('reach-by: the reminder alarm re-checks the trip and shows a notification', async () => {
+    await seed({ notificationsEnabled: true });
+    const sw = await worker();
+    await sw.evaluate(async () => {
+      const departMs = Date.now() + 5 * 60_000;
+      const arriveByMs = departMs + 40 * 60_000;
+      const d = new Date(arriveByMs);
+      const arriveBy = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      await chrome.storage.local.set({
+        reachPrefs: { destination: 'work', source: 'address', remind: true, recentTimes: [] },
+        reachAnalysis: {
+          windowName: 'Home → Work',
+          arriveByLabel: '9:00 AM',
+          arriveByMs,
+          checkedAtMs: Date.now(),
+          trip: { destination: 'work', arriveBy, source: 'address' },
+          bestSlot: { label: '8:30 AM', departTimeMs: departMs, durationSeconds: 1500, arriveTimeMs: departMs + 1_500_000 },
+        },
+      });
+      // Saving reachPrefs re-syncs (and clears) the reminder alarm; let that finish first.
+      await new Promise((r) => setTimeout(r, 500));
+      await chrome.notifications.clear('commute-leave-reminder:reach');
+      await chrome.alarms.create('reach-reminder', { when: Date.now() + 1000 });
+    });
+    await waitFor(
+      async () => sw.evaluate(async () => 'commute-leave-reminder:reach' in (await chrome.notifications.getAll())),
+      'the reach reminder notification',
+      20000
+    );
+  });
+
+  test('reach-by: Current Location sends the browser position as the origin', async (t) => {
+    const arriveBy = arrivalTwoHoursOut();
+    if (!arriveBy) return t.skip('too late in the day for an arrival two hours out');
+    await seed();
+    await context.setGeolocation({ latitude: 37.6624, longitude: -121.8747 });
+    const { page, errors } = await openPage('src/popup.html');
+    await page.waitForSelector('#reachCheckBtn:not([disabled])');
+    await page.selectOption('#reachSource', 'current');
+    await page.fill('#reachTime', arriveBy);
+    await page.press('#reachTime', 'Escape');
+    mock.routeRequests.length = 0;
+    await page.click('#reachCheckBtn');
+    await page.waitForFunction(() => /Leave|late/.test(document.getElementById('reachResult').textContent), null, {
+      timeout: 30000,
+    });
+    assert.deepEqual(mock.routeRequests[0]?.origin, {
+      location: { latLng: { latitude: 37.6624, longitude: -121.8747 } },
+    }, `result: ${await page.textContent('#reachResult')}`);
+    assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
+    await page.close();
+  });
+
   test('popup disables Check Commute and explains setup when addresses are missing', async () => {
     await seed({
       savedAddresses: [
@@ -342,9 +508,20 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     });
     const { page, errors } = await openPage('src/popup.html');
     await page.waitForSelector('#windowList li');
+    await page.waitForSelector('#reachSource option.is-flagged', { state: 'attached' });
     assert.ok(await page.isDisabled('button[data-window-id="win-morning"]'), 'button should be disabled');
     const text = await page.textContent('li:has(button[data-window-id="win-morning"]) .window-result');
     assert.match(text, /Add origin and destination addresses/);
+    assert.deepEqual(await page.locator('#reachDest option').allTextContents(), ['Home — no address', 'Work']);
+    assert.equal(await page.locator('#reachDest option[value="home"]').getAttribute('class'), 'is-flagged');
+    assert.equal(await page.locator('#reachDest').evaluate((el) => el.classList.contains('is-flagged')), false);
+    assert.deepEqual(await page.locator('#reachSource option').allTextContents(), ['Current Location', 'Home — no address']);
+    assert.equal(await page.locator('#reachSource').evaluate((el) => el.classList.contains('is-flagged')), true);
+    assert.match(await page.textContent('#reachResult'), /Add your Home address/);
+    await page.selectOption('#reachDest', 'home');
+    await page.waitForFunction(() => document.getElementById('reachDest').classList.contains('is-flagged'));
+    assert.deepEqual(await page.locator('#reachSource option').allTextContents(), ['Current Location', 'Office']);
+    assert.equal(await page.locator('#reachSource').evaluate((el) => el.classList.contains('is-flagged')), false);
     assert.deepEqual(errors, []);
     await page.close();
   });

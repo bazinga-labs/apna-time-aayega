@@ -30,6 +30,25 @@
         <span>Google Maps API key missing. Add it in the dashboard to check commute times.</span>
         <button id="addKeyBtn" type="button" class="btn btn-danger btn-sm">Add key</button>
       </div>
+      <section id="reachCard" class="reach-card" aria-label="Reach by">
+        <div class="reach-line">
+          <label for="reachDest">Reach</label>
+          <select id="reachDest"></select>
+          <label for="reachTime">today by</label>
+          <div class="autocomplete-wrap reach-time-wrap">
+            <input id="reachTime" type="text" placeholder="9:00 AM" autocomplete="off" spellcheck="false"
+              role="combobox" aria-autocomplete="list" aria-controls="reachTimeList" aria-expanded="false" />
+            <div id="reachTimeList" class="autocomplete-list hidden" role="listbox"></div>
+          </div>
+        </div>
+        <div class="reach-line">
+          <label for="reachSource">from</label>
+          <select id="reachSource"></select>
+          <button id="reachCheckBtn" type="button" class="btn btn-primary btn-sm">Check</button>
+        </div>
+        <label class="reach-remind"><input id="reachRemind" type="checkbox" /> Remind when to leave</label>
+        <p id="reachResult" class="reach-result hidden" role="status"></p>
+      </section>
       <ul id="windowList" class="window-list"></ul>
       <p id="emptyState" class="empty-state hidden">No travel windows yet. Add one in the dashboard.</p>
       <div id="errorBanner" class="error-banner hidden"></div>

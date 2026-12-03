@@ -8,7 +8,7 @@
     "dev": "node dev/launch.mjs",
     "env:check": "node dev/testEnv.mjs",
     "watch": "node dev/watch.mjs",
-    "test": "node --test tests/predictor.test.js tests/devReload.test.js tests/configuration.test.js tests/share.test.js tests/maps.test.js tests/testEnv.test.js tests/reminder.test.js tests/updateNotice.test.js",
+    "test": "node --test tests/predictor.test.js tests/devReload.test.js tests/configuration.test.js tests/share.test.js tests/maps.test.js tests/testEnv.test.js tests/reminder.test.js tests/updateNotice.test.js tests/reach.test.js tests/quota.test.js",
     "test:e2e": "E2E_HEADLESS=1 npm --prefix e2e test",
     "test:e2e:headed": "npm --prefix e2e test",
     "screenshot": "node dev/screenshot.mjs",

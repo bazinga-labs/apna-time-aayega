@@ -19,9 +19,8 @@
 #                    or GitHub (implies --no-git).
 #   --no-submit      Upload the new package as a draft; do not submit it for review.
 #   --no-git         Skip the GitHub commit / PR / merge / tag steps.
-#   --all            Commit every uncommitted change in the release commit. By default the
-#                    script refuses to release from a tree with changes besides
-#                    manifest.json, package.json and release_notes.txt.
+#   --all            Include every uncommitted change in the release commit.
+#                    This is the default.
 #   --skip-tests     Do not run the unit tests before packaging.
 #   -h, --help       Show this help.
 #
@@ -186,7 +185,6 @@ PUBLISH=1
 SUBMIT=1
 RUN_TESTS=1
 GIT=1
-COMMIT_ALL=0
 BUMP_SET=0
 PR_RAW=""
 
@@ -200,7 +198,7 @@ while [ $# -gt 0 ]; do
     --no-submit)  SUBMIT=0; shift ;;
     --skip-tests) RUN_TESTS=0; shift ;;
     --no-git)     GIT=0; shift ;;
-    --all)        COMMIT_ALL=1; shift ;;
+    --all)        shift ;;  # default: the release commit includes every uncommitted change
     --PR|--pr)
       shift
       [ $# -gt 0 ] || die "--PR needs pull request numbers, e.g. --PR 1,3,8"
@@ -274,14 +272,6 @@ if [ "$GIT" -eq 1 ]; then
     || die "releases must be made from $BASE_BRANCH (you are on $CURRENT_BRANCH)."
   [ "$(git rev-list --count "HEAD..origin/$BASE_BRANCH")" -eq 0 ] \
     || die "local $BASE_BRANCH is behind origin/$BASE_BRANCH; run: git pull"
-
-  if [ "$COMMIT_ALL" -eq 0 ]; then
-    other="$(git status --porcelain | cut -c4- | grep -vxE 'manifest\.json|package\.json|release_notes\.txt' || true)"
-    if [ -n "$other" ]; then
-      printf '%s\n' "$other" >&2
-      die "the files above have uncommitted changes. Commit them first, or pass --all to include them in the release commit."
-    fi
-  fi
 
   PREV_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
   if [ -n "$PREV_TAG" ] && git cat-file -e "$PREV_TAG:release_notes.txt" 2>/dev/null \
@@ -463,11 +453,7 @@ MSG_FILE="$(mktemp)"
 
 log "Creating branch $RELEASE_BRANCH and committing"
 git checkout -q -b "$RELEASE_BRANCH"
-if [ "$COMMIT_ALL" -eq 1 ]; then
-  git add -A
-else
-  git add manifest.json package.json release_notes.txt
-fi
+git add -A
 git commit -q -F "$MSG_FILE"
 
 log "Pushing $RELEASE_BRANCH"
