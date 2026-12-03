@@ -6,6 +6,7 @@
  */
 import { buildLocalDate, DEPARTURE_INTERVAL_MINUTES, formatClockTime, formatDuration, formatTimeDisplay } from './time.js';
 import { buildWaypoint, computeTrafficRoute } from './routes.js';
+import { guardRouteFetcher } from './quota.js';
 
 export const REACH_ALARM = 'reach-reminder';
 export const MAX_RECENT_TIMES = 5;
@@ -36,16 +37,64 @@ export function resolveReachAddress(settings, destination) {
 }
 
 /**
+ * Why a saved address cannot be routed to.
+ * 'missing' — nothing was entered.
+ * 'invalid' — something was entered, but it is not a place: no place id, no coordinates,
+ * and the text is too short or has no letters to be an address.
+ * null — usable (a place id, coordinates, or a plausible address string).
+ */
+export function reachAddressIssue(entry) {
+  if (!entry) return 'missing';
+  if (String(entry.placeId || '').trim()) return null;
+  const { latitude, longitude } = entry.latLng || {};
+  if (Number.isFinite(latitude) && Number.isFinite(longitude)) return null;
+  const address = String(entry.address || '').trim();
+  if (!address) return entry.latLng ? 'invalid' : 'missing';
+  if (address.length < 5 || !/[a-z]/i.test(address)) return 'invalid';
+  return null;
+}
+
+/** Option text with a flag suffix when the address is missing or invalid. */
+export function flaggedAddressLabel(label, issue) {
+  if (issue === 'missing') return `${label} — no address`;
+  if (issue === 'invalid') return `${label} — invalid address`;
+  return label;
+}
+
+/** Sentence for the popup and for a rejected check; '' when the address is usable. */
+export function reachAddressProblemText(entry, label) {
+  const issue = reachAddressIssue(entry);
+  if (!issue) return '';
+  const name = label || entry?.label || 'this';
+  if (issue === 'invalid') return `Your ${name} address looks invalid. Update it in the dashboard.`;
+  return `Add your ${name} address in the dashboard.`;
+}
+
+function addressChoice(label, entry) {
+  const issue = reachAddressIssue(entry);
+  return { label: flaggedAddressLabel(label, issue), issue };
+}
+
+/** Reach dropdown: Home and Work, flagged when that address is missing or invalid. */
+export function reachDestinationOptions(settings) {
+  return Object.entries(REACH_DESTINATIONS).map(([value, spec]) => ({
+    value,
+    ...addressChoice(spec.label, resolveReachAddress(settings, value)),
+  }));
+}
+
+/**
  * Source choices for a destination: Current Location, or the other end of the commute
- * (Office when going Home, Home when going to Work).
+ * (Office when going Home, Home when going to Work). The address choice is flagged
+ * when that address is missing or invalid.
  */
 export function reachSourceOptions(settings, destination) {
   const other = otherDestination(destination);
   const entry = resolveReachAddress(settings, other);
   const fallback = other === 'work' ? 'Office' : 'Home';
   return [
-    { value: SOURCE_CURRENT, label: 'Current Location' },
-    { value: SOURCE_ADDRESS, label: entry?.label || fallback },
+    { value: SOURCE_CURRENT, label: 'Current Location', issue: null },
+    { value: SOURCE_ADDRESS, ...addressChoice(entry?.label || fallback, entry) },
   ];
 }
 
@@ -148,8 +197,6 @@ function resolveOrigin(settings, trip) {
   return resolveReachAddress(settings, otherDestination(trip.destination));
 }
 
-const usable = (entry) => Boolean(entry?.address || entry?.latLng);
-
 function toSlot(departTimeMs, route, isNow) {
   const arriveTimeMs = departTimeMs + route.durationSeconds * 1000;
   return {
@@ -179,8 +226,10 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
 
   const destEntry = resolveReachAddress(settings, trip.destination);
   const originEntry = resolveOrigin(settings, trip);
-  if (!usable(destEntry)) throw new Error(`Add your ${destSpec.label} address in the dashboard.`);
-  if (!usable(originEntry)) throw new Error('Add the starting address in the dashboard.');
+  const destProblem = reachAddressProblemText(destEntry, destSpec.label);
+  if (destProblem) throw new Error(destProblem);
+  const originProblem = reachAddressProblemText(originEntry, originEntry?.label || 'starting');
+  if (originProblem) throw new Error(originProblem);
   if (!settings.googleMapsApiKey) throw new Error('Add your Google Maps API key in the dashboard.');
 
   const waypoint = (entry) =>
@@ -196,11 +245,13 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
   };
 
   const nowMs = now.getTime();
-  const nowRoute = await routeFetcher({ ...routeOptions, departureTimeIso: null });
+  const fetchRoute = guardRouteFetcher(routeFetcher);
+  const nowRoute = await fetchRoute({ ...routeOptions, departureTimeIso: null });
   const departures = reachDepartureTimes({ arriveByMs, estimateSeconds: nowRoute.durationSeconds, nowMs });
-  const sampled = await Promise.all(
-    departures.map(async (t) => toSlot(t, await routeFetcher({ ...routeOptions, departureTimeIso: new Date(t).toISOString() }), false))
-  );
+  const sampled = [];
+  for (const t of departures) {
+    sampled.push(toSlot(t, await fetchRoute({ ...routeOptions, departureTimeIso: new Date(t).toISOString() }), false));
+  }
   const nowSlot = toSlot(nowMs, nowRoute, true);
   const slots = [nowSlot, ...sampled];
   const onTime = slots.filter((s) => s.arriveTimeMs <= arriveByMs);

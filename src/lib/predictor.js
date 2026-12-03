@@ -13,6 +13,7 @@ import {
   resolveTargetDate,
 } from './time.js';
 import { buildWaypoint, computeTrafficRoute } from './routes.js';
+import { guardRouteFetcher, isQuotaError } from './quota.js';
 import { buildManualBusyEvents, findSlotConflicts } from './conflicts.js';
 
 const MAX_CONCURRENT_ROUTE_CALLS = 3;
@@ -132,9 +133,14 @@ export async function evaluateCommuteWindow({
     now,
   });
 
-  // A route with no departure time gives the live "now" drive time for the popup.
+  // A quota failure stops the rest of this check. Other failures of the live "now" call
+  // are dropped, so a slot scan can still recommend a departure.
+  const fetchRoute = guardRouteFetcher(routeFetcher);
   const nowRoutePromise = includeNowCheck
-    ? routeFetcher({ ...routeOptions, departureTimeIso: null }).catch(() => null)
+    ? fetchRoute({ ...routeOptions, departureTimeIso: null }).catch((err) => {
+        if (isQuotaError(err)) throw err;
+        return null;
+      })
     : Promise.resolve(null);
 
   const evaluatedSlotsPromise = mapWithConcurrency(slots, MAX_CONCURRENT_ROUTE_CALLS, async (slot) => {
@@ -142,7 +148,7 @@ export async function evaluateCommuteWindow({
       return { ...slot, durationSeconds: null, hasConflict: false, totalOverlapMinutes: 0 };
     }
 
-    const route = await routeFetcher({
+    const route = await fetchRoute({
       ...routeOptions,
       departureTimeIso: slot.isFuture ? slot.departIso : null,
     });

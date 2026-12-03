@@ -4,6 +4,8 @@
  * Docs: https://developers.google.com/maps/documentation/routes/compute_route_directions?utm_campaign=gmp_git_agentskills_v1
  */
 
+import { QUOTA_USER_MESSAGE, RoutesQuotaError } from './quota.js';
+
 const ROUTES_API_ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 export const GMP_SOLUTION_ID = 'gmp_git_agentskills_v1';
 const ROUTES_FIELD_MASK =
@@ -152,6 +154,10 @@ export async function computeTrafficRoute({
     },
     body: JSON.stringify(body),
   });
+
+  if (response.status === 429) {
+    throw new RoutesQuotaError(QUOTA_USER_MESSAGE);
+  }
 
   if (!response.ok) {
     let message = `Routes API error (${response.status})`;

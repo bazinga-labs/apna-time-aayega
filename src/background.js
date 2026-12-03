@@ -22,6 +22,7 @@ import {
   planLeaveReminder,
 } from './lib/reminder.js';
 import { REACH_ALARM, evaluateReachTrip } from './lib/reach.js';
+import { QUOTA_USER_MESSAGE, RoutesQuotaError, isQuotaError, pacificDateKey } from './lib/quota.js';
 import {
   LEGACY_STORAGE_KEYS,
   REACH_PREFS_KEY,
@@ -115,8 +116,16 @@ export async function syncReachReminder() {
 }
 
 export async function runReachCheck(trip) {
+  if (await routesQuotaClosed()) throw new RoutesQuotaError(QUOTA_USER_MESSAGE);
   const settings = await getSettings();
-  const analysis = await evaluateReachTrip({ settings, trip, now: new Date() });
+  let analysis;
+  try {
+    analysis = await evaluateReachTrip({ settings, trip, now: new Date() });
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+    await rememberRoutesQuota();
+    throw new RoutesQuotaError(QUOTA_USER_MESSAGE);
+  }
   await saveReachAnalysis(analysis);
   const reminderAt = await syncReachReminder();
   return { analysis, reminderAt };
@@ -130,7 +139,14 @@ async function handleReachReminder() {
   if (!prefs.remind || !settings.notificationsEnabled || !planned?.trip) return;
   if (isReminderStale({ planned })) return;
 
-  const fresh = await evaluateReachTrip({ settings, trip: planned.trip, now: new Date() }).catch(() => null);
+  // A closed quota skips the re-check; the reminder then uses the departure found earlier.
+  let fresh = null;
+  if (!(await routesQuotaClosed())) {
+    fresh = await evaluateReachTrip({ settings, trip: planned.trip, now: new Date() }).catch(async (err) => {
+      if (isQuotaError(err)) await rememberRoutesQuota();
+      return null;
+    });
+  }
   if (fresh) await saveReachAnalysis(fresh);
   const content = buildReminderNotification({
     windowName: `${planned.windowName} by ${planned.arriveByLabel}`,
@@ -176,7 +192,35 @@ export async function syncAllWindowAlarms() {
 }
 
 const KEY_BADGE_TEXT = 'KEY';
+const QUOTA_BADGE_TEXT = 'MAX';
+const QUOTA_DAY_KEY = 'routesQuotaDay';
+const QUOTA_NOTIFICATION_ID = 'commute-quota-exceeded';
 const BADGE_RED = '#DC2626';
+
+/** True after a 429 until the Pacific-time day rolls over, which is when Google resets the quota. */
+async function routesQuotaClosed() {
+  const stored = await chrome.storage.local.get(QUOTA_DAY_KEY);
+  return stored[QUOTA_DAY_KEY] === pacificDateKey();
+}
+
+/** Remembers the closed day and turns the toolbar badge red so the popup is not the only signal. */
+async function rememberRoutesQuota() {
+  await chrome.storage.local.set({ [QUOTA_DAY_KEY]: pacificDateKey() });
+  await chrome.action.setBadgeText({ text: QUOTA_BADGE_TEXT });
+  await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
+}
+
+async function notifyRoutesQuota() {
+  const settings = await getSettings();
+  if (!settings.notificationsEnabled) return;
+  await chrome.notifications.create(QUOTA_NOTIFICATION_ID, {
+    type: 'basic',
+    iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+    title: 'Google Maps quota used up',
+    message: QUOTA_USER_MESSAGE,
+    priority: 1,
+  });
+}
 
 /**
  * Shows a red "KEY" badge while no Google Maps API key is saved, and removes it once one is.
@@ -188,7 +232,11 @@ export async function syncKeyBadge() {
     await chrome.action.setBadgeBackgroundColor({ color: BADGE_RED });
     return;
   }
-  if ((await chrome.action.getBadgeText({})) === KEY_BADGE_TEXT) {
+  const badge = await chrome.action.getBadgeText({});
+  if (badge === KEY_BADGE_TEXT) {
+    await chrome.action.setBadgeText({ text: '' });
+  }
+  if (badge === QUOTA_BADGE_TEXT && !(await routesQuotaClosed())) {
     await chrome.action.setBadgeText({ text: '' });
   }
 }
@@ -265,13 +313,27 @@ export async function runCommuteAnalysis({ windowId = null, targetDateMode = 'au
     throw new Error(`Add a Google Maps API key and both addresses for "${name}".`);
   }
 
-  const analysis = await evaluateCommuteWindow({
-    settings,
-    travelWindow,
-    targetDateMode,
-    includeNowCheck: true,
-    now: new Date(),
-  });
+  if (await routesQuotaClosed()) {
+    await rememberRoutesQuota();
+    if (notify) await notifyRoutesQuota();
+    throw new RoutesQuotaError(QUOTA_USER_MESSAGE);
+  }
+
+  let analysis;
+  try {
+    analysis = await evaluateCommuteWindow({
+      settings,
+      travelWindow,
+      targetDateMode,
+      includeNowCheck: true,
+      now: new Date(),
+    });
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+    await rememberRoutesQuota();
+    if (notify) await notifyRoutesQuota();
+    throw new RoutesQuotaError(QUOTA_USER_MESSAGE);
+  }
 
   await saveWindowAnalysis(analysis.windowId, analysis);
   await updateBadge(analysis);
@@ -362,7 +424,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   try {
     await runCommuteAnalysis({ windowId, targetDateMode: 'today', notify: true });
   } catch (err) {
-    console.error(`Scheduled commute check failed for ${windowId}:`, err);
+    if (isQuotaError(err)) console.info(`Scheduled commute check skipped for ${windowId}: ${err.message}`);
+    else console.error(`Scheduled commute check failed for ${windowId}:`, err);
   } finally {
     await syncAllWindowAlarms();
   }
@@ -372,6 +435,7 @@ chrome.notifications.onClicked.addListener((notificationId) => {
   if (
     notificationId === NOTIFICATION_ID ||
     notificationId === UPDATE_NOTIFICATION_ID ||
+    notificationId === QUOTA_NOTIFICATION_ID ||
     notificationId.startsWith(REMINDER_NOTIFICATION_PREFIX)
   ) {
     chrome.tabs.create({ url: chrome.runtime.getURL('src/dashboard.html') });

@@ -4,8 +4,11 @@ import {
   MAX_RECENT_TIMES,
   buildTimeSuggestions,
   evaluateReachTrip,
+  flaggedAddressLabel,
   parseArriveTime,
+  reachAddressIssue,
   reachDepartureTimes,
+  reachDestinationOptions,
   reachResultText,
   reachSourceOptions,
   rememberArriveTime,
@@ -82,6 +85,41 @@ test('rememberArriveTime puts the latest first and keeps a few', () => {
 test('source options: Current Location, or Office when going Home and Home when going to Work', () => {
   assert.deepEqual(reachSourceOptions(settings, 'home').map((o) => o.label), ['Current Location', 'Office']);
   assert.deepEqual(reachSourceOptions(settings, 'work').map((o) => o.label), ['Current Location', 'Home']);
+  assert.deepEqual(reachDestinationOptions(settings).map((o) => [o.value, o.label, o.issue]), [
+    ['home', 'Home', null],
+    ['work', 'Work', null],
+  ]);
+});
+
+test('a missing or invalid Home or Office address is flagged in both dropdowns', () => {
+  const empty = normalizeSettings({
+    savedAddresses: [
+      { id: 'addr-home', label: 'Home', address: '' },
+      { id: 'addr-work', label: 'Office', address: '   ' },
+    ],
+  });
+  assert.equal(reachAddressIssue(empty.savedAddresses[0]), 'missing');
+  assert.deepEqual(reachDestinationOptions(empty).map((o) => o.label), ['Home — no address', 'Work — no address']);
+  assert.deepEqual(reachSourceOptions(empty, 'home').map((o) => [o.label, o.issue]), [
+    ['Current Location', null],
+    ['Office — no address', 'missing'],
+  ]);
+
+  const junk = normalizeSettings({
+    savedAddresses: [
+      { id: 'addr-home', label: 'Home', address: '??' },
+      { id: 'addr-work', label: 'Office', address: '2 Market St', placeId: 'ChIJok' },
+    ],
+  });
+  assert.equal(reachAddressIssue(junk.savedAddresses[0]), 'invalid');
+  assert.equal(reachAddressIssue(junk.savedAddresses[1]), null);
+  assert.equal(reachAddressIssue({ address: '', latLng: { latitude: 1, longitude: 2 } }), null);
+  assert.equal(flaggedAddressLabel('Home', 'invalid'), 'Home — invalid address');
+  assert.deepEqual(reachDestinationOptions(junk).map((o) => [o.label, o.issue]), [
+    ['Home — invalid address', 'invalid'],
+    ['Work', null],
+  ]);
+  assert.equal(reachSourceOptions(junk, 'work')[1].label, 'Home — invalid address');
 });
 
 test('Home and Work resolve to the default entries, else by label', () => {
@@ -178,6 +216,14 @@ test('a time already passed, a bad time, or a missing address is rejected', asyn
   await assert.rejects(run({ destination: 'work', arriveBy: 'soon', source: 'address' }), /Enter an arrival time/);
   const noWork = normalizeSettings({ ...settings, savedAddresses: [settings.savedAddresses[0], { id: 'addr-work', label: 'Office', address: '' }] });
   await assert.rejects(run({ destination: 'work', arriveBy: '09:00', source: 'address' }, noWork), /Add your Work address/);
+  const badHome = normalizeSettings({
+    ...settings,
+    savedAddresses: [
+      { id: 'addr-home', label: 'Home', address: 'x' },
+      settings.savedAddresses[1],
+    ],
+  });
+  await assert.rejects(run({ destination: 'work', arriveBy: '09:00', source: 'address' }, badHome), /Home address looks invalid/);
 });
 
 test('reach prefs default to Work from the other address, no reminder, no recent times', () => {

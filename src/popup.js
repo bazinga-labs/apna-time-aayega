@@ -1,7 +1,8 @@
 /**
  * Toolbar popup: a "Reach Home|Work today by" check, one compact row per Travel Window
  * (check, open in Maps, last result), a red banner while the API key is missing, an update
- * notice after a version bump, and an inline "Share this plugin" panel.
+ * notice after a version bump, and an inline "Share this plugin" panel. Home and Work are
+ * flagged in the Reach and From dropdowns when that address is missing or invalid.
  */
 import { formatClockTime, formatLocalDateKey, formatTimeDisplay } from './lib/time.js';
 import { getReachState, getState, saveReachPrefs } from './lib/storage.js';
@@ -12,6 +13,8 @@ import {
   buildTimeSuggestions,
   otherDestination,
   parseArriveTime,
+  reachAddressProblemText,
+  reachDestinationOptions,
   reachResultText,
   reachSourceOptions,
   rememberArriveTime,
@@ -192,11 +195,32 @@ const REACH_CHECK_LABEL = 'Check';
 
 const reach = { settings: null, prefs: null, analysis: null };
 
-function fillSourceOptions() {
-  reachSource.innerHTML = '';
-  for (const { value, label } of reachSourceOptions(reach.settings, reach.prefs.destination)) {
-    reachSource.append(new Option(label, value, false, value === reach.prefs.source));
+function fillSelect(select, options, selected) {
+  select.innerHTML = '';
+  for (const { value, label, issue } of options) {
+    const option = new Option(label, value, false, value === selected);
+    if (issue) {
+      option.className = 'is-flagged';
+      option.dataset.issue = issue;
+    }
+    select.append(option);
   }
+  const selectedIssue = options.find((o) => o.value === select.value)?.issue || '';
+  select.classList.toggle('is-flagged', Boolean(selectedIssue));
+  select.title =
+    selectedIssue === 'invalid'
+      ? 'This address looks invalid. Update it in the dashboard.'
+      : selectedIssue === 'missing'
+        ? 'Add this address in the dashboard.'
+        : '';
+}
+
+function fillDestinationOptions() {
+  fillSelect(reachDest, reachDestinationOptions(reach.settings), reach.prefs.destination);
+}
+
+function fillSourceOptions() {
+  fillSelect(reachSource, reachSourceOptions(reach.settings, reach.prefs.destination), reach.prefs.source);
 }
 
 function setReachMessage(text, { alert = false, note = '' } = {}) {
@@ -214,15 +238,15 @@ function setReachMessage(text, { alert = false, note = '' } = {}) {
 function reachSetupHint() {
   const { settings, prefs } = reach;
   if (!settings.googleMapsApiKey) return 'Add your Google Maps API key in the dashboard.';
-  const usable = (entry) => Boolean(entry?.address || entry?.latLng);
-  if (!usable(resolveReachAddress(settings, prefs.destination))) {
-    return `Add your ${REACH_DESTINATIONS[prefs.destination].label} address in the dashboard.`;
-  }
+  const destProblem = reachAddressProblemText(
+    resolveReachAddress(settings, prefs.destination),
+    REACH_DESTINATIONS[prefs.destination].label
+  );
+  if (destProblem) return destProblem;
+  if (prefs.source !== SOURCE_ADDRESS) return '';
   const origin = resolveReachAddress(settings, otherDestination(prefs.destination));
-  if (prefs.source === SOURCE_ADDRESS && !usable(origin)) {
-    return `Add your ${origin?.label || 'starting'} address in the dashboard.`;
-  }
-  return '';
+  const originLabel = origin?.label || (otherDestination(prefs.destination) === 'work' ? 'Office' : 'Home');
+  return reachAddressProblemText(origin, originLabel);
 }
 
 function reminderNote(analysis) {
@@ -302,8 +326,8 @@ async function checkReach() {
 async function initReach() {
   const [{ settings }, { prefs, analysis }] = await Promise.all([getState(), getReachState()]);
   Object.assign(reach, { settings, prefs, analysis: isCurrentAnalysis(analysis, prefs) ? analysis : null });
-  reachDest.value = prefs.destination;
   reachRemind.checked = prefs.remind;
+  fillDestinationOptions();
   fillSourceOptions();
   const lastTime = reach.analysis?.trip.arriveBy || buildTimeSuggestions({ recent: prefs.recentTimes }).find((s) => s.recent)?.hhmm;
   if (lastTime) reachTime.value = formatClockTime(lastTime);
@@ -325,11 +349,13 @@ reachTime.addEventListener('keydown', (e) => {
 });
 reachDest.addEventListener('change', async () => {
   reach.prefs = await saveReachPrefs({ destination: reachDest.value });
+  fillDestinationOptions();
   fillSourceOptions();
   dropReachResult();
 });
 reachSource.addEventListener('change', async () => {
   reach.prefs = await saveReachPrefs({ source: reachSource.value });
+  fillSourceOptions();
   dropReachResult();
 });
 reachRemind.addEventListener('change', async () => {

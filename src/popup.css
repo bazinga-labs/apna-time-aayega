@@ -360,6 +360,14 @@ h1 {
   color: var(--text);
 }
 .reach-line select#reachSource { flex: 1; min-width: 0; }
+.reach-card select.is-flagged {
+  border-color: #fecaca;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 600;
+}
+.reach-card select.is-flagged option { color: var(--text); font-weight: 400; }
+.reach-card option.is-flagged { color: var(--danger); font-weight: 600; }
 .reach-time-wrap { flex: 1; min-width: 0; }
 .reach-time-wrap input { width: 100%; }
 .reach-remind { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
