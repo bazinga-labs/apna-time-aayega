@@ -121,7 +121,7 @@ test('evaluateCommuteWindow picks fastest conflict-free departure slot and respe
     routeFetcher: async ({ departureTimeIso }) => {
       const d = new Date(departureTimeIso);
       const key = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      const dur = durationMap.get(key);
+      const dur = durationMap.get(key) ?? 40 * 60;
       return {
         durationSeconds: dur,
         staticDurationSeconds: 20 * 60,
@@ -136,6 +136,8 @@ test('evaluateCommuteWindow picks fastest conflict-free departure slot and respe
   assert.equal(analysis.allSlotsConflicting, false);
   assert.equal(analysis.bestSlot.slotKey, '09:30');
   assert.equal(analysis.bestSlot.durationSeconds, 24 * 60);
+  assert.equal(new Date(analysis.chart[0].departTimeMs).getMinutes(), 15);
+  assert.equal(analysis.chart.at(-1).departTimeMs, new Date(2026, 10, 24, 10, 0).getTime());
   assert.equal(analysis.slots.find((s) => s.slotKey === '08:30').hasConflict, true);
   assert.equal(analysis.slots.find((s) => s.slotKey === '09:00').hasConflict, true);
   assert.equal(analysis.slots.find((s) => s.slotKey === '09:30').hasConflict, false);
@@ -172,6 +174,9 @@ test('evaluateCommuteWindow reports the live now drive time when the now check i
     }),
   });
   assert.equal(analysis.nowDurationSeconds, 42 * 60);
+  assert.equal(analysis.chart[0].isNow, true);
+  assert.equal(analysis.chart[0].durationSeconds, 42 * 60);
+  assert.equal(analysis.chart.at(-1).departTimeMs, new Date(2026, 10, 24, 8, 45).getTime());
 });
 
 test('findSlotConflicts flags buffer shortfall before a meeting', () => {

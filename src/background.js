@@ -251,7 +251,7 @@ async function updateBadge(analysis) {
   const [hStr, mStr] = analysis.bestSlot.slotKey.split(':');
   await chrome.action.setBadgeText({ text: `${Number(hStr) % 12 || 12}:${mStr}` });
   await chrome.action.setBadgeBackgroundColor({
-    color: analysis.allSlotsConflicting ? '#D97706' : '#0F766E',
+    color: analysis.allSlotsConflicting ? '#D97706' : '#0C2340',
   });
 }
 

@@ -168,6 +168,8 @@ test('the best time is the latest departure that still arrives on time', async (
   assert.equal(a.fastestSlot.isNow, true);
   assert.equal(a.windowName, 'Home → Work');
   assert.equal(a.trip.arriveBy, '09:00');
+  assert.equal(a.chart[0].isNow, true);
+  assert.equal(a.chart.at(-1).departTimeMs, a.arriveByMs);
   assert.equal(calls[0].departureTimeIso, null, 'the first call is the live "now" estimate');
   assert.deepEqual(calls[0].originWaypoint, { address: '1 Main St' });
   assert.match(reachResultText(a), /^Leave by 8:30\sAM: 26 min drive, arrive ~8:56\sAM\./);
