@@ -1,18 +1,23 @@
 Changes since v1.0.4
+
 New
-- The popup can check the latest time to leave and still reach Home or Work by a time you pick.
-- Choose Home or Work, an arrival time, and a start: Current Location, or the other commute address (Office when going Home, Home when going to Work).
-- The time box suggests every 15 minutes for the rest of today. Your last five times come first and are marked Recent. You can type a time such as 9, 930, or 5:45 pm.
-- Check shows the latest quarter-hour departure that arrives on time, and an earlier one when that drive is at least 5 minutes shorter. If leaving now would be late, it says by how many minutes. Busy times are left out of this check.
-- Remind when to leave sets one reminder, using the lead time and the desktop-notification switch in Preferences. It re-checks traffic, then notifies you. Untick it to cancel the reminder.
-- Your choices, the checkbox, and the last result are remembered. Changing the destination, the start, or the time clears the old result.
-- Home and Work are flagged in the dropdowns when the address is missing or invalid. Check stays off and asks you to update the address in the dashboard.
+- Each travel window and Reach by show the live commute, the best leave time, and up to eight later departures.
+- Each later departure has a colored dot for how the drive compares with the usual no-traffic time: green for usual, yellow for slower, orange for heavy, and red for jammed.
+- Point at a departure to see the leave time, the drive length, and that comparison. The best leave time is highlighted.
+- Reach by has Open in Google Maps on the same slate.
+
 Improved
-- Each commute slate and Reach by list up to eight later leave times. The color shows whether that drive is usual, slower, heavy, or jammed compared with the usual no-traffic time.
-- After Google Maps reports that today's route quota is used up, Check, scheduled commute checks, and Reach by Check stop until the next day in Pacific time. The toolbar badge turns red and shows MAX. When desktop notifications are on, a notification says the quota resets overnight. A Reach by leave reminder keeps the departure it already found. A production key in the dashboard has a higher limit.
+- The check button on a travel window says Check.
+- Best leave times stay on the 15-minute marks. Extra samples fill the gaps from now through the end of the window, or through the Reach by arrival time. When more than eight later times are found, the list keeps the latest eight.
+- Changing the Reach by destination, start, or time clears the commute, the best leave time, and the departures.
+- When Reach by finds a leave time, the note under the slate is about the reminder. The leave time and the drive length are on the slate.
+- The popup is wider. The popup and the dashboard use a navy, cream, and gold look. The toolbar badge is navy when it shows a best leave time.
+
 Privacy
-- Press Check with Current Location selected and your coordinates leave the browser and go to Google Maps as the start of the trip. The position is read only when you press Check. Remind when to leave sends that same saved position again when it re-checks the drive.
+- Press Check on a travel window or on Reach by and the extra departure times go to Google Maps with the start and end of the trip.
+- Press Open in Google Maps on Reach by and the trip opens in Google Maps. When the start is Current Location, the position saved from Check is included.
+
 Developer tooling (not part of the extension)
-- The release script includes every uncommitted change in the release commit by default.
-- Tests cover arrival-time suggestions, the Reach by leave time, reminders, current location, flagged addresses, the daily quota stop, and the colored leave times.
-- `./run_tests.sh --notifications` plants two reminders that appear about 30 seconds later.
+- ./run_tests.sh --notifications opens Chromium with two planted reminders, Reach and Home → Office. Both desktop notifications appear about 30 seconds later. It uses a temporary Chromium profile and planted trips, and leaves your Chrome profile and .test.env unused.
+- Unit tests cover the traffic colors and the leave-time points for commute checks and Reach by.
+- Popup tests check the best-leave line and the leave-time dots.
