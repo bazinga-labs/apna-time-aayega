@@ -326,12 +326,19 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.waitForSelector('#windowList li');
     await page.click('button[data-window-id="win-morning"]');
     await page.waitForFunction(
-      () => /Best time to leave/.test(document.querySelector('li .window-result')?.textContent || ''),
+      () => /Best time to leave: \d/.test(document.querySelector('li .window-result')?.textContent || ''),
       null,
       { timeout: 60000 }
     );
-    const text = await page.textContent('li:has(button[data-window-id="win-morning"]) .window-result');
-    assert.match(text, /Now: \d+ mins ; Best time to leave \d{1,2}:\d{2}\s[AP]M/);
+    const rowText = await page.textContent('li:has(button[data-window-id="win-morning"])');
+    assert.match(rowText, /Commute time Now: \d+ min/);
+    assert.match(rowText, /Best time to leave: \d{1,2}:\d{2}\s[AP]M/);
+    const dots = page.locator('li:has(button[data-window-id="win-morning"]) .slot-dot');
+    assert.ok((await dots.count()) >= 2, 'leave times are listed beside the check');
+    assert.match(
+      await page.locator('li:has(button[data-window-id="win-morning"]) .slot-line').first().getAttribute('title'),
+      /^Leave /
+    );
     assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
     await page.close();
   });
@@ -384,11 +391,12 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
       await page.locator(`#reachTimeList .autocomplete-item[data-hhmm="${arriveBy}"]`).click();
       mock.routeRequests.length = 0;
       await page.click('#reachCheckBtn');
-      await page.waitForFunction(() => /Leave by/.test(document.getElementById('reachResult').textContent), null, {
+      await page.waitForFunction(() => /Best time to leave: \d/.test(document.getElementById('reachBest').textContent), null, {
         timeout: 30000,
       });
       // 25 min drive: the quarter hour 30 min before arrival is the latest that is on time.
-      assert.match(await page.textContent('#reachResult'), /Leave by \d{1,2}:\d{2}\s[AP]M: 25 min drive, arrive ~/);
+      assert.match(await page.textContent('#reachBest'), /Best time to leave: \d{1,2}:\d{2}\s[AP]M/);
+      assert.ok((await page.locator('#reachBody .slot-dot').count()) >= 2, 'the reach slate lists leave times');
       assert.ok(mock.routeRequests.length >= 2, `route calls: ${mock.routeRequests.length}`);
       assert.deepEqual(mock.routeRequests[0].origin, { address: BASE_SETTINGS.savedAddresses[0].address });
       assert.deepEqual(mock.routeRequests[0].destination, { address: BASE_SETTINGS.savedAddresses[1].address });
@@ -397,7 +405,7 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
 
       const again = await openPage('src/popup.html');
       await again.page.waitForSelector('#reachCheckBtn:not([disabled])');
-      assert.match(await again.page.textContent('#reachResult'), /Leave by/, 'the last result shows again');
+      assert.match(await again.page.textContent('#reachBest'), /Best time to leave: \d/, 'the last result shows again');
       assert.match(await again.page.inputValue('#reachTime'), /^\d{1,2}:\d{2}\s[AP]M$/, 'the last time is filled in');
       await again.page.fill('#reachTime', '');
       const recent = again.page.locator('#reachTimeList .autocomplete-item').first();
@@ -409,6 +417,8 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
       assert.deepEqual(await again.page.locator('#reachSource option').allTextContents(), ['Current Location', 'Office']);
       assert.equal((await reachPrefs()).destination, 'home');
       assert.equal(await again.page.locator('#reachResult').isVisible(), false, 'changing the trip hides the old result');
+      assert.equal(await again.page.locator('#reachBody .slot-line').count(), 0, 'changing the trip hides the leave times');
+      assert.match(await again.page.textContent('#reachBest'), /Best time to leave: --/);
       assert.deepEqual([...errors, ...again.errors], [], 'script errors in popup');
       await again.page.close();
     } finally {
@@ -489,17 +499,17 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.press('#reachTime', 'Escape');
     mock.routeRequests.length = 0;
     await page.click('#reachCheckBtn');
-    await page.waitForFunction(() => /Leave|late/.test(document.getElementById('reachResult').textContent), null, {
+    await page.waitForFunction(() => /Best time to leave: \d/.test(document.getElementById('reachBest').textContent), null, {
       timeout: 30000,
     });
     assert.deepEqual(mock.routeRequests[0]?.origin, {
       location: { latLng: { latitude: 37.6624, longitude: -121.8747 } },
-    }, `result: ${await page.textContent('#reachResult')}`);
+    }, `result: ${await page.textContent('#reachBest')}`);
     assert.deepEqual(errors, [], `script errors in popup: ${errors.join(' | ')}`);
     await page.close();
   });
 
-  test('popup disables Check Commute and explains setup when addresses are missing', async () => {
+  test('popup disables Check and explains setup when addresses are missing', async () => {
     await seed({
       savedAddresses: [
         { id: 'addr-home', label: 'Home', address: '', placeId: '', latLng: null, source: 'default' },
@@ -532,8 +542,19 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
     await page.waitForSelector('#windowList li');
     const row = page.locator('li:has(button[data-window-id="win-morning"])');
     assert.match(await row.locator('.window-head').textContent(), /Home → Office.*Weekdays • 8:30 AM–10:00 AM/);
-    assert.equal(await row.locator('.window-actions button').count(), 2);
-    assert.equal((await row.locator('button[data-window-id]').textContent()).trim(), 'Check Commute');
+    assert.equal(await row.locator('button').count(), 2);
+    assert.equal((await row.locator('button[data-window-id]').textContent()).trim(), 'Check');
+    assert.equal(await page.locator('.reach-line').count(), 1);
+    const fit = await page.locator('.reach-line').evaluate((line) => {
+      const boxes = [...line.children].map((el) => el.getBoundingClientRect());
+      const mids = boxes.map((box) => (box.top + box.bottom) / 2);
+      return {
+        midDrift: Math.max(...mids) - Math.min(...mids),
+        overflow: line.scrollWidth - line.clientWidth,
+      };
+    });
+    assert.ok(fit.midDrift < 2, `Reach controls are not on one line (mid drift ${fit.midDrift})`);
+    assert.ok(fit.overflow <= 1, `reach line overflows by ${fit.overflow}px`);
     assert.equal((await row.locator('button[data-maps-url]').textContent()).trim(), 'Open in Google Maps');
     const url = new URL(await row.locator('button[data-maps-url]').getAttribute('data-maps-url'));
     assert.equal(url.origin + url.pathname, 'https://www.google.com/maps/dir/');

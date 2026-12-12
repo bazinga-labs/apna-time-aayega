@@ -1,12 +1,18 @@
-Changes since v1.0.3
-
+Changes since v1.0.4
 New
-- After Chrome installs a newer version, the popup and the dashboard show these notes until you click Got it. Got it on one page hides the banner on the other.
-- If desktop notifications are on, you also get one desktop notification. Clicking it opens the dashboard.
-- A same-version reload, a first install, and a Chrome browser update do not show the notice.
-- The dashboard has a collapsed Share this plugin section. Expand all and Collapse all include it. You can copy the Chrome Web Store link, edit and copy the message, and send it with WhatsApp or Email. Nothing about your commute is included.
-
+- The popup can check the latest time to leave and still reach Home or Work by a time you pick.
+- Choose Home or Work, an arrival time, and a start: Current Location, or the other commute address (Office when going Home, Home when going to Work).
+- The time box suggests every 15 minutes for the rest of today. Your last five times come first and are marked Recent. You can type a time such as 9, 930, or 5:45 pm.
+- Check shows the latest quarter-hour departure that arrives on time, and an earlier one when that drive is at least 5 minutes shorter. If leaving now would be late, it says by how many minutes. Busy times are left out of this check.
+- Remind when to leave sets one reminder, using the lead time and the desktop-notification switch in Preferences. It re-checks traffic, then notifies you. Untick it to cancel the reminder.
+- Your choices, the checkbox, and the last result are remembered. Changing the destination, the start, or the time clears the old result.
+- Home and Work are flagged in the dropdowns when the address is missing or invalid. Check stays off and asks you to update the address in the dashboard.
+Improved
+- Each commute slate and Reach by list up to eight later leave times. The color shows whether that drive is usual, slower, heavy, or jammed compared with the usual no-traffic time.
+- After Google Maps reports that today's route quota is used up, Check, scheduled commute checks, and Reach by Check stop until the next day in Pacific time. The toolbar badge turns red and shows MAX. When desktop notifications are on, a notification says the quota resets overnight. A Reach by leave reminder keeps the departure it already found. A production key in the dashboard has a higher limit.
+Privacy
+- Press Check with Current Location selected and your coordinates leave the browser and go to Google Maps as the start of the trip. The position is read only when you press Check. Remind when to leave sends that same saved position again when it re-checks the drive.
 Developer tooling (not part of the extension)
-- Tests check version bumps, same-version reloads, first installs, Chrome browser updates, and that the banner omits this section.
-- End-to-end tests cover the dashboard share card and dismissing the update banner from either page.
-- The release script includes the notes in the Web Store package so the installed extension can show them.
+- The release script includes every uncommitted change in the release commit by default.
+- Tests cover arrival-time suggestions, the Reach by leave time, reminders, current location, flagged addresses, the daily quota stop, and the colored leave times.
+- `./run_tests.sh --notifications` plants two reminders that appear about 30 seconds later.

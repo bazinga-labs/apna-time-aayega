@@ -5,6 +5,7 @@
 # Usage:  ./run_tests.sh                       your real Chrome, normal window (default)
 #         ./run_tests.sh --setup               same, after guiding the one-time "Load unpacked"
 #         ./run_tests.sh --incognito           incognito Chromium window (Playwright's build)
+#         ./run_tests.sh --notifications       artificial leave reminders, popping up in 30s
 #
 # Default mode (dev/openBrowser.mjs):
 #   Needs only Node.js 18+ (installed with Homebrew if missing). Opens the dashboard in
@@ -16,7 +17,13 @@
 #   in incognito with the extension loaded and allowed in incognito (a temporary copy with
 #   "incognito": "split"; see dev/incognito.mjs for why).
 #
-# Settings from .test.env (see .test.env.example) are loaded in both modes; DEV_SEED=0 skips them.
+# --notifications mode (dev/notifications.mjs):
+#   Same Chromium install, then a normal window with two planted reminders (Reach, and
+#   Home → Office). Both desktop notifications appear about 30 seconds later. Close the
+#   window or press Ctrl+C to stop. Does not use your Chrome profile or .test.env.
+#
+# Settings from .test.env (see .test.env.example) load in the browser and incognito modes;
+# DEV_SEED=0 skips them. --notifications plants its own data and ignores .test.env.
 # Env: BROWSER_APP="Google Chrome"        app opened by the default mode.
 #      CHECK_BROWSER_PAGE=src/popup.html  open a different extension page (--incognito).
 #
@@ -30,8 +37,9 @@ for arg in "$@"; do
   case "$arg" in
     --browser) MODE=browser ;;
     --incognito) MODE=incognito ;;
+    --notifications) MODE=notifications ;;
     --setup) SETUP=--setup ;;
-    -h|--help) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) printf 'unknown option: %s (try --help)\n' "$arg" >&2; exit 2 ;;
   esac
 done
@@ -80,5 +88,10 @@ log "Making sure Playwright's Chromium is installed"
 ( cd e2e && npx playwright install chromium )
 
 # 3. Launch
+if [ "$MODE" = notifications ]; then
+  log "Scheduling artificial reminders (they pop up in about 30 seconds)"
+  exec node dev/notifications.mjs
+fi
+
 log "Launching Chromium in incognito mode with the extension"
 exec node dev/incognito.mjs

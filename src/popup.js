@@ -1,6 +1,6 @@
 /**
- * Toolbar popup: a "Reach Home|Work today by" check, one compact row per Travel Window
- * (check, open in Maps, last result), a red banner while the API key is missing, an update
+ * Toolbar popup: a Reach slate and one slate per Travel Window, each with Check, Maps, the
+ * live commute, the best leave time, and colored 15-minute options. A red banner while the API key is missing, an update
  * notice after a version bump, and an inline "Share this plugin" panel. Home and Work are
  * flagged in the Reach and From dropdowns when that address is missing or invalid.
  */
@@ -26,6 +26,7 @@ import { hasWindowEndpoints, isWindowConfigured, resolveWindowEndpoints, windowL
 import { buildMapsDirectionsUrl } from './lib/maps.js';
 import { bindShareActions, fillShareFields } from './lib/share.js';
 import { mountUpdateNotice } from './lib/updateNotice.js';
+import { chartPointsFromAnalysis, commuteChartModel } from './lib/histogram.js';
 
 const DAY_NAMES = ['Su', 'M', 'T', 'W', 'Th', 'F', 'Sa'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
@@ -40,7 +41,7 @@ const mainContent = document.getElementById('mainContent');
 const popupFooter = document.getElementById('popupFooter');
 const sharePanel = document.getElementById('sharePanel');
 
-const CHECK_LABEL = 'Check Commute';
+const CHECK_LABEL = 'Check';
 const MAPS_LABEL = 'Open in Google Maps';
 
 function openTab(url) {
@@ -75,11 +76,48 @@ function daysLabel(days) {
     .join(' ');
 }
 
-function resultText(analysis) {
-  if (!analysis?.bestSlot) return 'No check yet';
-  const now = analysis.nowDurationSeconds == null ? '--' : Math.round(analysis.nowDurationSeconds / 60);
-  const day = analysis.rolledToTomorrow ? ' (tomorrow)' : '';
-  return `Now: ${now} mins ; Best time to leave ${analysis.bestSlot.label}${day}`;
+function nowStat(analysis) {
+  const mins = analysis?.nowDurationSeconds;
+  const time = Number.isFinite(mins) ? `${Math.round(mins / 60)} min` : '--';
+  return `Commute time Now: ${time}`;
+}
+
+function bestStat(analysis) {
+  if (!analysis?.bestSlot) return 'Best time to leave: --';
+  const day = analysis.rolledToTomorrow ? ' tomorrow' : '';
+  return `Best time to leave: ${analysis.bestSlot.label}${day}`;
+}
+
+/** Up to eight future leave times, four per column, keeping the end of the window. */
+function slatePoints(analysis) {
+  const points = chartPointsFromAnalysis(analysis)
+    .filter((point) => !point.isNow && Number.isFinite(point.durationSeconds))
+    .sort((a, b) => a.departTimeMs - b.departTimeMs);
+  return points.length <= 8 ? points : points.slice(-8);
+}
+
+function appendSlots(root, analysis) {
+  root.querySelectorAll('.slot-line').forEach((el) => el.remove());
+  const model = commuteChartModel(slatePoints(analysis), {
+    bestDepartTimeMs: analysis?.bestSlot?.departTimeMs ?? null,
+  });
+  model.bars.forEach((bar, index) => {
+    const line = document.createElement('div');
+    line.className = `slot-line${bar.isBest ? ' is-best' : ''}`;
+    line.style.gridColumn = String(index < 4 ? 2 : 3);
+    line.style.gridRow = String((index % 4) + 1);
+    line.title = bar.title;
+    const dot = document.createElement('i');
+    dot.className = `slot-dot band-${bar.band}`;
+    const dur = document.createElement('span');
+    dur.className = 'slot-dur';
+    dur.textContent = `${bar.minutes}m`;
+    const when = document.createElement('span');
+    when.className = 'slot-when';
+    when.textContent = bar.leave;
+    line.append(dot, dur, when);
+    root.append(line);
+  });
 }
 
 function buildRow(win, name, analysis, { configured, hasKey, mapsUrl }) {
@@ -96,9 +134,6 @@ function buildRow(win, name, analysis, { configured, hasKey, mapsUrl }) {
   meta.textContent = `${daysLabel(win.days)} • ${formatClockTime(win.windowStart)}–${formatClockTime(win.windowEnd)}${win.enabled ? '' : ' • off'}`;
   head.append(title, meta);
 
-  const actions = document.createElement('div');
-  actions.className = 'window-actions';
-
   const check = document.createElement('button');
   check.type = 'button';
   check.className = 'btn btn-primary btn-sm';
@@ -113,15 +148,31 @@ function buildRow(win, name, analysis, { configured, hasKey, mapsUrl }) {
   maps.dataset.mapsUrl = mapsUrl || '';
   maps.disabled = !mapsUrl;
 
-  actions.append(check, maps);
+  const body = document.createElement('div');
+  body.className = 'window-body';
+  check.classList.add('win-check');
+  maps.classList.add('win-maps');
+  body.append(check, maps);
 
-  const result = document.createElement('p');
-  result.className = 'window-result';
-  if (configured) result.textContent = resultText(analysis);
-  else if (!hasKey) result.textContent = 'Add your Google Maps API key in the dashboard';
-  else result.textContent = 'Add origin and destination addresses in the dashboard';
+  if (!configured) {
+    const note = document.createElement('p');
+    note.className = 'window-result win-note';
+    note.textContent = hasKey
+      ? 'Add origin and destination addresses in the dashboard'
+      : 'Add your Google Maps API key in the dashboard';
+    body.append(note);
+  } else {
+    const now = document.createElement('p');
+    now.className = 'window-stat win-now';
+    now.textContent = nowStat(analysis);
+    const best = document.createElement('p');
+    best.className = 'window-stat window-result win-best';
+    best.textContent = bestStat(analysis);
+    body.append(now, best);
+    appendSlots(body, analysis);
+  }
 
-  li.append(head, actions, result);
+  li.append(head, body);
   return li;
 }
 
@@ -189,8 +240,12 @@ const reachDest = document.getElementById('reachDest');
 const reachTime = document.getElementById('reachTime');
 const reachSource = document.getElementById('reachSource');
 const reachCheckBtn = document.getElementById('reachCheckBtn');
+const reachMapsBtn = document.getElementById('reachMapsBtn');
 const reachRemind = document.getElementById('reachRemind');
 const reachResult = document.getElementById('reachResult');
+const reachBody = document.getElementById('reachBody');
+const reachNow = document.getElementById('reachNow');
+const reachBest = document.getElementById('reachBest');
 const REACH_CHECK_LABEL = 'Check';
 
 const reach = { settings: null, prefs: null, analysis: null };
@@ -256,13 +311,39 @@ function reminderNote(analysis) {
   return plan ? `Reminder at ${formatTimeDisplay(plan.when)}.` : 'Too close to the leave time for a reminder.';
 }
 
+function reachMapsUrl() {
+  const { settings, prefs, analysis } = reach;
+  if (!settings || !prefs) return null;
+  const dest = resolveReachAddress(settings, prefs.destination);
+  const origin =
+    prefs.source === SOURCE_CURRENT
+      ? analysis?.trip?.originLatLng
+        ? { address: '', latLng: analysis.trip.originLatLng }
+        : null
+      : resolveReachAddress(settings, otherDestination(prefs.destination));
+  return buildMapsDirectionsUrl(origin, dest);
+}
+
 function renderReach() {
   const hint = reachSetupHint();
-  reachCheckBtn.disabled = Boolean(hint);
-  if (hint) return setReachMessage(hint);
+  const checking = reachCheckBtn.textContent === 'Checking...';
+  reachCheckBtn.disabled = checking || Boolean(hint);
+  const mapsUrl = hint ? null : reachMapsUrl();
+  reachMapsBtn.disabled = !mapsUrl;
+  reachMapsBtn.dataset.mapsUrl = mapsUrl || '';
+  reachBody.querySelectorAll('.slot-line').forEach((el) => el.remove());
+  if (hint) {
+    reachNow.textContent = nowStat(null);
+    reachBest.textContent = bestStat(null);
+    return setReachMessage(hint);
+  }
   const { analysis } = reach;
+  reachNow.textContent = nowStat(analysis);
+  reachBest.textContent = bestStat(analysis);
   if (!analysis) return setReachMessage('');
-  setReachMessage(reachResultText(analysis), { alert: !analysis.bestSlot, note: reminderNote(analysis) });
+  appendSlots(reachBody, analysis);
+  if (!analysis.bestSlot) return setReachMessage(reachResultText(analysis), { alert: true });
+  setReachMessage(reminderNote(analysis));
 }
 
 /** The saved result still applies: checked today, arrival not yet passed, same destination and source. */
@@ -316,6 +397,7 @@ async function checkReach() {
     renderReach();
   } catch (err) {
     reach.analysis = null;
+    renderReach();
     setReachMessage(err?.message || String(err), { alert: true });
   } finally {
     reachCheckBtn.disabled = Boolean(reachSetupHint());
@@ -363,6 +445,9 @@ reachRemind.addEventListener('change', async () => {
   renderReach();
 });
 reachCheckBtn.addEventListener('click', checkReach);
+reachMapsBtn.addEventListener('click', () => {
+  if (reachMapsBtn.dataset.mapsUrl) openTab(reachMapsBtn.dataset.mapsUrl);
+});
 
 // Share panel
 const shareLink = document.getElementById('shareLink');

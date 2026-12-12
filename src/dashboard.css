@@ -1,13 +1,13 @@
 :root {
-  --bg: #f1f5f9;
+  --bg: #f6f3ec;
   --surface: #ffffff;
-  --text: #0f172a;
-  --muted: #64748b;
-  --border: #e2e8f0;
-  --primary: #0f766e;
-  --primary-hover: #0d625b;
-  --primary-soft: #f0fdfa;
-  --accent: #1d4ed8;
+  --text: #0c2340;
+  --muted: #5c6b7a;
+  --border: #e4dcc8;
+  --primary: #0c2340;
+  --primary-hover: #071628;
+  --primary-soft: #f8f1df;
+  --accent: #c4a35a;
   --warn: #d97706;
   --warn-bg: #fef3c7;
   --danger: #dc2626;
@@ -197,12 +197,12 @@ select {
 
 .btn-secondary {
   background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
+  color: var(--primary);
+  border: 1px solid var(--primary);
 }
 
 .btn-secondary:hover {
-  background: #f8fafc;
+  background: var(--primary-soft);
 }
 
 .help-text {

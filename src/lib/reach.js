@@ -7,6 +7,7 @@
 import { buildLocalDate, DEPARTURE_INTERVAL_MINUTES, formatClockTime, formatDuration, formatTimeDisplay } from './time.js';
 import { buildWaypoint, computeTrafficRoute } from './routes.js';
 import { guardRouteFetcher } from './quota.js';
+import { CHART_MAX_POINTS, chartPoint, sampleLeaveTimes } from './histogram.js';
 
 export const REACH_ALARM = 'reach-reminder';
 export const MAX_RECENT_TIMES = 5;
@@ -204,6 +205,7 @@ function toSlot(departTimeMs, route, isNow) {
     departTimeMs,
     isNow,
     durationSeconds: route.durationSeconds,
+    staticDurationSeconds: route.staticDurationSeconds ?? null,
     trafficDelaySeconds: route.trafficDelaySeconds,
     routeDescription: route.routeDescription,
     arriveTimeMs,
@@ -248,8 +250,16 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
   const fetchRoute = guardRouteFetcher(routeFetcher);
   const nowRoute = await fetchRoute({ ...routeOptions, departureTimeIso: null });
   const departures = reachDepartureTimes({ arriveByMs, estimateSeconds: nowRoute.durationSeconds, nowMs });
+  // The arrival search stays dense near the deadline. Spare calls fill the gaps so the
+  // chart runs from now through the arrival time.
+  const sampleTimes = sampleLeaveTimes({
+    fromMs: nowMs + FUTURE_THRESHOLD_MS,
+    endMs: arriveByMs,
+    required: departures,
+    maxPoints: CHART_MAX_POINTS - 1,
+  });
   const sampled = [];
-  for (const t of departures) {
+  for (const t of sampleTimes) {
     sampled.push(toSlot(t, await fetchRoute({ ...routeOptions, departureTimeIso: new Date(t).toISOString() }), false));
   }
   const nowSlot = toSlot(nowMs, nowRoute, true);
@@ -269,6 +279,7 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
     nowDurationSeconds: nowRoute.durationSeconds,
     nowArriveTimeMs: nowSlot.arriveTimeMs,
     slots,
+    chart: slots.map((slot) => chartPoint(slot.departTimeMs, slot, slot.isNow)),
     bestSlot,
     fastestSlot,
   };

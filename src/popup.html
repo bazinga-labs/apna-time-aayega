@@ -40,13 +40,16 @@
               role="combobox" aria-autocomplete="list" aria-controls="reachTimeList" aria-expanded="false" />
             <div id="reachTimeList" class="autocomplete-list hidden" role="listbox"></div>
           </div>
-        </div>
-        <div class="reach-line">
           <label for="reachSource">from</label>
           <select id="reachSource"></select>
-          <button id="reachCheckBtn" type="button" class="btn btn-primary btn-sm">Check</button>
         </div>
         <label class="reach-remind"><input id="reachRemind" type="checkbox" /> Remind when to leave</label>
+        <div id="reachBody" class="window-body">
+          <button id="reachCheckBtn" type="button" class="btn btn-primary btn-sm win-check">Check</button>
+          <button id="reachMapsBtn" type="button" class="btn btn-secondary btn-sm win-maps" disabled>Open in Google Maps</button>
+          <p id="reachNow" class="window-stat win-now">Commute time Now: --</p>
+          <p id="reachBest" class="window-stat window-result win-best">Best time to leave: --</p>
+        </div>
         <p id="reachResult" class="reach-result hidden" role="status"></p>
       </section>
       <ul id="windowList" class="window-list"></ul>
