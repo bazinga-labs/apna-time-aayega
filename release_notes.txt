@@ -1,23 +1,9 @@
-Changes since v1.0.4
-
+Changes since v1.0.6
 New
-- Each travel window and Reach by show the live commute, the best leave time, and up to eight later departures.
-- Each later departure has a colored dot for how the drive compares with the usual no-traffic time: green for usual, yellow for slower, orange for heavy, and red for jammed.
-- Point at a departure to see the leave time, the drive length, and that comparison. The best leave time is highlighted.
-- Reach by has Open in Google Maps on the same slate.
-
-Improved
-- The check button on a travel window says Check.
-- Best leave times stay on the 15-minute marks. Extra samples fill the gaps from now through the end of the window, or through the Reach by arrival time. When more than eight later times are found, the list keeps the latest eight.
-- Changing the Reach by destination, start, or time clears the commute, the best leave time, and the departures.
-- When Reach by finds a leave time, the note under the slate is about the reminder. The leave time and the drive length are on the slate.
-- The popup is wider. The popup and the dashboard use a navy, cream, and gold look. The toolbar badge is navy when it shows a best leave time.
-
-Privacy
-- Press Check on a travel window or on Reach by and the extra departure times go to Google Maps with the start and end of the trip.
-- Press Open in Google Maps on Reach by and the trip opens in Google Maps. When the start is Current Location, the position saved from Check is included.
-
+- Reach by now lets you choose today or tomorrow. The line reads Reach, then Home or Work, then today or tomorrow, then by a time, then from a source.
+- Choose tomorrow to check a morning arrival that has already passed today. Check uses the next calendar day.
+- For tomorrow, the time box lists every 15 minutes for the whole day. Your recent times still come first.
+- For tomorrow, Check looks at leave times before that arrival. Leaving now is not used as the result.
+- The day you choose is saved with the other Reach by choices.
 Developer tooling (not part of the extension)
-- ./run_tests.sh --notifications opens Chromium with two planted reminders, Reach and Home → Office. Both desktop notifications appear about 30 seconds later. It uses a temporary Chromium profile and planted trips, and leaves your Chrome profile and .test.env unused.
-- Unit tests cover the traffic colors and the leave-time points for commute checks and Reach by.
-- Popup tests check the best-leave line and the leave-time dots.
+- Tests cover tomorrow time suggestions, the saved day choice, and checking 9:00 AM for tomorrow after that time has passed today.
