@@ -391,10 +391,28 @@ h1 {
 }
 .reach-line select,
 .reach-time-wrap {
-  flex: 0 0 8rem;
+  flex: 0 0 6rem;
+  width: 6rem;
+  min-width: 6rem;
+  max-width: 6rem;
+}
+.reach-line #reachDest {
+  flex-basis: 8rem;
   width: 8rem;
   min-width: 8rem;
   max-width: 8rem;
+}
+.reach-line #reachDay {
+  flex-basis: 5.6rem;
+  width: 5.6rem;
+  min-width: 5.6rem;
+  max-width: 5.6rem;
+}
+.reach-line #reachSource {
+  flex-basis: 7.75rem;
+  width: 7.75rem;
+  min-width: 7.75rem;
+  max-width: 7.75rem;
 }
 .reach-card select.is-flagged {
   border-color: #fecaca;
