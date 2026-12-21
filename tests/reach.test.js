@@ -7,6 +7,7 @@ import {
   flaggedAddressLabel,
   parseArriveTime,
   reachAddressIssue,
+  reachDayOptions,
   reachDepartureTimes,
   reachDestinationOptions,
   reachResultText,
@@ -65,6 +66,18 @@ test('recent times come first, marked, without duplicates, and past ones are hid
   assert.ok(!s.some((x) => x.hhmm === '07:00'));
 });
 
+test('tomorrow suggestions cover the whole day, including times already past today', () => {
+  const s = buildTimeSuggestions({ now: new Date(2026, 11, 2, 22, 50), day: 'tomorrow' });
+  assert.equal(s[0].hhmm, '00:00');
+  assert.equal(s.at(-1).hhmm, '23:45');
+  assert.ok(s.some((x) => x.hhmm === '09:00'));
+  const recent = buildTimeSuggestions({ now: NOW, day: 'tomorrow', recent: ['07:00', '09:10'] });
+  assert.deepEqual(recent.slice(0, 2).map((x) => [x.hhmm, x.recent]), [
+    ['07:00', true],
+    ['09:10', true],
+  ]);
+});
+
 test('suggestions filter by what was typed', () => {
   const nine = buildTimeSuggestions({ now: NOW, query: '9' }).map((x) => x.hhmm);
   assert.deepEqual(nine, ['09:00', '09:15', '09:30', '09:45', '21:00', '21:15', '21:30', '21:45']);
@@ -88,6 +101,10 @@ test('source options: Current Location, or Office when going Home and Home when 
   assert.deepEqual(reachDestinationOptions(settings).map((o) => [o.value, o.label, o.issue]), [
     ['home', 'Home', null],
     ['work', 'Work', null],
+  ]);
+  assert.deepEqual(reachDayOptions().map((o) => [o.value, o.label]), [
+    ['today', 'today'],
+    ['tomorrow', 'tomorrow'],
   ]);
 });
 
@@ -212,6 +229,22 @@ test('current location is used as the origin', async () => {
   );
 });
 
+test('tomorrow uses the next calendar day, so a morning time already past today still works', async () => {
+  const a = await evaluateReachTrip({
+    settings,
+    trip: { destination: 'work', day: 'tomorrow', arriveBy: '09:00', source: 'address' },
+    now: NOW,
+    routeFetcher: fakeRoutes(),
+  });
+  assert.equal(a.trip.day, 'tomorrow');
+  assert.equal(new Date(a.arriveByMs).getDate(), 3);
+  assert.equal(new Date(a.arriveByMs).getHours(), 9);
+  assert.equal(a.bestSlot.isNow, false);
+  assert.equal(new Date(a.bestSlot.departTimeMs).getDate(), 3);
+  assert.equal(new Date(a.bestSlot.departTimeMs).toTimeString().slice(0, 5), '08:30');
+  assert.ok(a.slots.every((slot) => !slot.isNow));
+});
+
 test('a time already passed, a bad time, or a missing address is rejected', async () => {
   const run = (trip, s = settings) => evaluateReachTrip({ settings: s, trip, now: NOW, routeFetcher: fakeRoutes() });
   await assert.rejects(run({ destination: 'work', arriveBy: '07:30', source: 'address' }), /already passed today/);
@@ -228,12 +261,23 @@ test('a time already passed, a bad time, or a missing address is rejected', asyn
   await assert.rejects(run({ destination: 'work', arriveBy: '09:00', source: 'address' }, badHome), /Home address looks invalid/);
 });
 
-test('reach prefs default to Work from the other address, no reminder, no recent times', () => {
-  assert.deepEqual(normalizeReachPrefs(undefined), { destination: 'work', source: 'address', remind: false, recentTimes: [] });
-  assert.deepEqual(normalizeReachPrefs({ destination: 'home', source: 'current', remind: true, recentTimes: ['09:00', 4] }), {
-    destination: 'home',
-    source: 'current',
-    remind: true,
-    recentTimes: ['09:00'],
+test('reach prefs default to Work today from the other address, no reminder, no recent times', () => {
+  assert.deepEqual(normalizeReachPrefs(undefined), {
+    destination: 'work',
+    day: 'today',
+    source: 'address',
+    remind: false,
+    recentTimes: [],
   });
+  assert.deepEqual(
+    normalizeReachPrefs({ destination: 'home', day: 'tomorrow', source: 'current', remind: true, recentTimes: ['09:00', 4] }),
+    {
+      destination: 'home',
+      day: 'tomorrow',
+      source: 'current',
+      remind: true,
+      recentTimes: ['09:00'],
+    }
+  );
+  assert.equal(normalizeReachPrefs({ day: 'later' }).day, 'today');
 });

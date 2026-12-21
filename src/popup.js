@@ -14,6 +14,7 @@ import {
   otherDestination,
   parseArriveTime,
   reachAddressProblemText,
+  reachDayOptions,
   reachDestinationOptions,
   reachResultText,
   reachSourceOptions,
@@ -235,8 +236,9 @@ windowList.addEventListener('click', async (e) => {
   }
 });
 
-// Reach Home|Work today by <time> from <source>
+// Reach Home|Work today|tomorrow by <time> from <source>
 const reachDest = document.getElementById('reachDest');
+const reachDay = document.getElementById('reachDay');
 const reachTime = document.getElementById('reachTime');
 const reachSource = document.getElementById('reachSource');
 const reachCheckBtn = document.getElementById('reachCheckBtn');
@@ -272,6 +274,10 @@ function fillSelect(select, options, selected) {
 
 function fillDestinationOptions() {
   fillSelect(reachDest, reachDestinationOptions(reach.settings), reach.prefs.destination);
+}
+
+function fillDayOptions() {
+  fillSelect(reachDay, reachDayOptions(), reach.prefs.day);
 }
 
 function fillSourceOptions() {
@@ -346,7 +352,7 @@ function renderReach() {
   setReachMessage(reminderNote(analysis));
 }
 
-/** The saved result still applies: checked today, arrival not yet passed, same destination and source. */
+/** The saved result still applies: checked today, arrival not yet passed, same destination, day, and source. */
 function isCurrentAnalysis(analysis, prefs) {
   if (!analysis?.trip) return false;
   const today = formatLocalDateKey(new Date());
@@ -354,6 +360,7 @@ function isCurrentAnalysis(analysis, prefs) {
     formatLocalDateKey(new Date(analysis.checkedAtMs)) === today &&
     analysis.arriveByMs > Date.now() &&
     analysis.trip.destination === prefs.destination &&
+    (analysis.trip.day || 'today') === prefs.day &&
     analysis.trip.source === prefs.source
   );
 }
@@ -389,7 +396,12 @@ async function checkReach() {
   reachCheckBtn.disabled = true;
   reachCheckBtn.textContent = 'Checking...';
   try {
-    const trip = { destination: reach.prefs.destination, arriveBy, source: reach.prefs.source };
+    const trip = {
+      destination: reach.prefs.destination,
+      day: reach.prefs.day,
+      arriveBy,
+      source: reach.prefs.source,
+    };
     if (trip.source === SOURCE_CURRENT) trip.originLatLng = await currentLatLng();
     const response = await chrome.runtime.sendMessage({ type: 'RUN_REACH', trip });
     if (!response?.ok) throw new Error(response?.error || 'Check failed.');
@@ -410,8 +422,11 @@ async function initReach() {
   Object.assign(reach, { settings, prefs, analysis: isCurrentAnalysis(analysis, prefs) ? analysis : null });
   reachRemind.checked = prefs.remind;
   fillDestinationOptions();
+  fillDayOptions();
   fillSourceOptions();
-  const lastTime = reach.analysis?.trip.arriveBy || buildTimeSuggestions({ recent: prefs.recentTimes }).find((s) => s.recent)?.hhmm;
+  const lastTime =
+    reach.analysis?.trip.arriveBy ||
+    buildTimeSuggestions({ recent: prefs.recentTimes, day: prefs.day }).find((s) => s.recent)?.hhmm;
   if (lastTime) reachTime.value = formatClockTime(lastTime);
   renderReach();
 }
@@ -419,7 +434,8 @@ async function initReach() {
 const timeList = attachTimeAutocomplete({
   input: reachTime,
   list: document.getElementById('reachTimeList'),
-  getSuggestions: (query) => buildTimeSuggestions({ query, recent: reach.prefs?.recentTimes || [] }),
+  getSuggestions: (query) =>
+    buildTimeSuggestions({ query, recent: reach.prefs?.recentTimes || [], day: reach.prefs?.day }),
   onSelect: dropReachResult,
 });
 reachTime.addEventListener('input', dropReachResult);
@@ -434,6 +450,13 @@ reachDest.addEventListener('change', async () => {
   fillDestinationOptions();
   fillSourceOptions();
   dropReachResult();
+});
+reachDay.addEventListener('change', async () => {
+  reach.prefs = { ...reach.prefs, day: reachDay.value };
+  timeList.close();
+  dropReachResult();
+  reach.prefs = await saveReachPrefs({ day: reachDay.value });
+  fillDayOptions();
 });
 reachSource.addEventListener('change', async () => {
   reach.prefs = await saveReachPrefs({ source: reachSource.value });

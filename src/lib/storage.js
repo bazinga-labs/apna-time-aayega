@@ -135,6 +135,7 @@ export function normalizeReachPrefs(raw = {}) {
   const input = raw || {};
   return {
     destination: input.destination === 'home' ? 'home' : 'work',
+    day: input.day === 'tomorrow' ? 'tomorrow' : 'today',
     // 'current' location, or 'address': the other end of the commute.
     source: input.source === 'current' ? 'current' : 'address',
     remind: input.remind === true,

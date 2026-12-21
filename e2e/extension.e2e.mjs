@@ -366,6 +366,8 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
       const { page, errors } = await openPage('src/popup.html');
       await page.waitForSelector('#reachCheckBtn:not([disabled])');
       assert.equal(await page.inputValue('#reachDest'), 'work');
+      assert.equal(await page.inputValue('#reachDay'), 'today');
+      assert.deepEqual(await page.locator('#reachDay option').allTextContents(), ['today', 'tomorrow']);
       const sources = () => page.locator('#reachSource option').allTextContents();
       assert.deepEqual(await sources(), ['Current Location', 'Home']);
 
@@ -414,13 +416,62 @@ describe('Apna Time Aayega in Chromium', { concurrency: false }, () => {
       assert.match(await recent.textContent(), /Recent/);
 
       await again.page.selectOption('#reachDest', 'home');
+      await again.page.waitForFunction(
+        () => [...document.querySelectorAll('#reachSource option')].map((o) => o.textContent).join('|') === 'Current Location|Office'
+      );
       assert.deepEqual(await again.page.locator('#reachSource option').allTextContents(), ['Current Location', 'Office']);
       assert.equal((await reachPrefs()).destination, 'home');
       assert.equal(await again.page.locator('#reachResult').isVisible(), false, 'changing the trip hides the old result');
+      await again.page.selectOption('#reachDay', 'tomorrow');
+      await waitFor(async () => (await reachPrefs())?.day === 'tomorrow', 'tomorrow to be saved');
+      await again.page.evaluate(() => document.getElementById('reachTime').blur());
+      await again.page.click('#reachTime');
+      const tomorrowItems = again.page.locator('#reachTimeList .autocomplete-item');
+      await tomorrowItems.first().waitFor();
+      assert.equal(await tomorrowItems.first().getAttribute('data-hhmm'), arriveBy, 'recent time stays first for tomorrow');
+      assert.ok(
+        (await tomorrowItems.evaluateAll((els) => els.map((el) => el.dataset.hhmm))).includes('09:00'),
+        'tomorrow offers morning times'
+      );
       assert.equal(await again.page.locator('#reachBody .slot-line').count(), 0, 'changing the trip hides the leave times');
       assert.match(await again.page.textContent('#reachBest'), /Best time to leave: --/);
       assert.deepEqual([...errors, ...again.errors], [], 'script errors in popup');
       await again.page.close();
+    } finally {
+      mock.fixedDurationSeconds = null;
+    }
+  });
+
+  test('reach-by: tomorrow accepts a morning arrival that has already passed today', async () => {
+    await seed();
+    mock.fixedDurationSeconds = 1500;
+    try {
+      const { page, errors } = await openPage('src/popup.html');
+      await page.waitForSelector('#reachCheckBtn:not([disabled])');
+      await page.selectOption('#reachDay', 'tomorrow');
+      await page.fill('#reachTime', '9:00 AM');
+      await page.press('#reachTime', 'Escape');
+      mock.routeRequests.length = 0;
+      await page.click('#reachCheckBtn');
+      await page.waitForFunction(
+        () =>
+          /Best time to leave: \d/.test(document.getElementById('reachBest').textContent) ||
+          /already passed/.test(document.getElementById('reachResult').textContent),
+        null,
+        { timeout: 30000 }
+      );
+      assert.doesNotMatch(await page.textContent('#reachResult'), /already passed/);
+      assert.match(await page.textContent('#reachBest'), /Best time to leave: \d{1,2}:\d{2}\s[AP]M/);
+      const departureTimes = mock.routeRequests.map((req) => req.departureTime).filter(Boolean);
+      assert.ok(departureTimes.length >= 1, 'tomorrow samples future departures');
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      assert.ok(
+        departureTimes.every((iso) => new Date(iso).getDate() === tomorrow.getDate()),
+        `departures should be tomorrow: ${departureTimes.join(', ')}`
+      );
+      assert.deepEqual(errors, [], 'script errors in popup');
+      await page.close();
     } finally {
       mock.fixedDurationSeconds = null;
     }

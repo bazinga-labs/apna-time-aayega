@@ -1,10 +1,17 @@
 /**
- * "Reach Home|Work today by <time>": finds the latest departure that still arrives on time.
+ * "Reach Home|Work today|tomorrow by <time>": finds the latest departure that still arrives on time.
  * Pure helpers for the popup (time parsing, suggestions, source options) plus the route check
  * the background runs. The Routes API takes no arrival time for driving, so departures are
  * sampled on the 15-minute grid before the arrival time.
  */
-import { buildLocalDate, DEPARTURE_INTERVAL_MINUTES, formatClockTime, formatDuration, formatTimeDisplay } from './time.js';
+import {
+  buildLocalDate,
+  DEPARTURE_INTERVAL_MINUTES,
+  formatClockTime,
+  formatDuration,
+  formatTimeDisplay,
+  resolveTargetDate,
+} from './time.js';
 import { buildWaypoint, computeTrafficRoute } from './routes.js';
 import { guardRouteFetcher } from './quota.js';
 import { CHART_MAX_POINTS, chartPoint, sampleLeaveTimes } from './histogram.js';
@@ -18,6 +25,20 @@ export const REACH_DESTINATIONS = {
   home: { label: 'Home', addressId: 'addr-home', labelPattern: /home/i },
   work: { label: 'Work', addressId: 'addr-work', labelPattern: /work|office/i },
 };
+
+export const REACH_DAYS = {
+  today: { label: 'today' },
+  tomorrow: { label: 'tomorrow' },
+};
+
+/** Today unless the trip or prefs explicitly say tomorrow. */
+export function normalizeReachDay(day) {
+  return day === 'tomorrow' ? 'tomorrow' : 'today';
+}
+
+export function reachDayOptions() {
+  return Object.entries(REACH_DAYS).map(([value, spec]) => ({ value, label: spec.label, issue: null }));
+}
 
 const MAX_SAMPLED_DEPARTURES = 8;
 // A slot this close to now is treated as "leave now"; the Routes API rejects past times.
@@ -136,16 +157,19 @@ function matchesQuery(hhmm, label, query) {
 }
 
 /**
- * Arrival-time suggestions for today: recent times first, then every 15 minutes from the next
- * quarter hour to 11:45 PM. Only times later than now are offered, filtered by what was typed.
+ * Arrival-time suggestions: recent times first, then every 15 minutes. For today, only times
+ * later than now, from the next quarter hour to 11:45 PM. For tomorrow, the whole day.
+ * Filtered by what was typed.
  */
 export function buildTimeSuggestions({
   query = '',
   recent = [],
   now = new Date(),
+  day = 'today',
   intervalMinutes = DEPARTURE_INTERVAL_MINUTES,
 }) {
-  const isLater = (hhmm) => buildLocalDate(now, hhmm).getTime() > now.getTime();
+  const forTomorrow = normalizeReachDay(day) === 'tomorrow';
+  const isLater = (hhmm) => forTomorrow || buildLocalDate(now, hhmm).getTime() > now.getTime();
   const seen = new Set();
   const out = [];
   const add = (hhmm, isRecent) => {
@@ -159,7 +183,9 @@ export function buildTimeSuggestions({
   for (const hhmm of recent) {
     if (parseArriveTime(hhmm) === hhmm) add(hhmm, true);
   }
-  const startMinute = Math.floor((now.getHours() * 60 + now.getMinutes()) / intervalMinutes + 1) * intervalMinutes;
+  const startMinute = forTomorrow
+    ? 0
+    : Math.floor((now.getHours() * 60 + now.getMinutes()) / intervalMinutes + 1) * intervalMinutes;
   for (let m = startMinute; m < 24 * 60; m += intervalMinutes) {
     add(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, false);
   }
@@ -214,17 +240,19 @@ function toSlot(departTimeMs, route, isNow) {
 }
 
 /**
- * Checks a trip { destination, arriveBy: "HH:MM", source, originLatLng } for today.
- * bestSlot is the latest departure that arrives by arriveBy (possibly "now"); null when even
- * leaving now is late. fastestSlot is the on-time departure with the shortest drive.
+ * Checks a trip { destination, day: "today"|"tomorrow", arriveBy: "HH:MM", source, originLatLng }.
+ * bestSlot is the latest departure that arrives by arriveBy (possibly "now" for today); null when
+ * even leaving now is late. fastestSlot is the on-time departure with the shortest drive.
  */
 export async function evaluateReachTrip({ settings, trip, now = new Date(), routeFetcher = computeTrafficRoute }) {
   const destSpec = REACH_DESTINATIONS[trip?.destination];
   if (!destSpec) throw new Error('Choose Home or Work.');
+  const day = normalizeReachDay(trip?.day);
   const arriveBy = parseArriveTime(trip.arriveBy);
   if (!arriveBy) throw new Error('Enter an arrival time like 9:30 AM.');
-  const arriveByMs = buildLocalDate(now, arriveBy).getTime();
-  if (arriveByMs <= now.getTime()) throw new Error(`${formatClockTime(arriveBy)} has already passed today.`);
+  const { targetDate } = resolveTargetDate({ targetDateMode: day, now });
+  const arriveByMs = buildLocalDate(targetDate, arriveBy).getTime();
+  if (arriveByMs <= now.getTime()) throw new Error(`${formatClockTime(arriveBy)} has already passed ${day}.`);
 
   const destEntry = resolveReachAddress(settings, trip.destination);
   const originEntry = resolveOrigin(settings, trip);
@@ -249,21 +277,24 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
   const nowMs = now.getTime();
   const fetchRoute = guardRouteFetcher(routeFetcher);
   const nowRoute = await fetchRoute({ ...routeOptions, departureTimeIso: null });
-  const departures = reachDepartureTimes({ arriveByMs, estimateSeconds: nowRoute.durationSeconds, nowMs });
-  // The arrival search stays dense near the deadline. Spare calls fill the gaps so the
-  // chart runs from now through the arrival time.
+  const estimateSeconds = nowRoute.durationSeconds;
+  const departures = reachDepartureTimes({ arriveByMs, estimateSeconds, nowMs });
+  // Today: chart from now through arrival, and "leave now" can be the answer.
+  // Tomorrow: sample the morning window before arrival; leaving now would arrive today.
+  const forTomorrow = day === 'tomorrow';
+  const windowStartMs = arriveByMs - estimateSeconds * 1500 - 30 * 60_000;
   const sampleTimes = sampleLeaveTimes({
-    fromMs: nowMs + FUTURE_THRESHOLD_MS,
+    fromMs: forTomorrow ? Math.max(nowMs + FUTURE_THRESHOLD_MS, windowStartMs) : nowMs + FUTURE_THRESHOLD_MS,
     endMs: arriveByMs,
     required: departures,
-    maxPoints: CHART_MAX_POINTS - 1,
+    maxPoints: forTomorrow ? CHART_MAX_POINTS : CHART_MAX_POINTS - 1,
   });
   const sampled = [];
   for (const t of sampleTimes) {
     sampled.push(toSlot(t, await fetchRoute({ ...routeOptions, departureTimeIso: new Date(t).toISOString() }), false));
   }
   const nowSlot = toSlot(nowMs, nowRoute, true);
-  const slots = [nowSlot, ...sampled];
+  const slots = forTomorrow ? sampled : [nowSlot, ...sampled];
   const onTime = slots.filter((s) => s.arriveTimeMs <= arriveByMs);
   const bestSlot = onTime.length ? onTime.reduce((a, b) => (b.departTimeMs > a.departTimeMs ? b : a)) : null;
   const fastestSlot = onTime.length
@@ -272,7 +303,7 @@ export async function evaluateReachTrip({ settings, trip, now = new Date(), rout
 
   return {
     windowName: `${originEntry.label || 'Start'} → ${destSpec.label}`,
-    trip: { ...trip, arriveBy },
+    trip: { ...trip, arriveBy, day },
     arriveByMs,
     arriveByLabel: formatClockTime(arriveBy),
     checkedAtMs: nowMs,
